@@ -37,7 +37,12 @@ public class AuthService {
                 .orElseThrow(() -> new UserException(BaseResponseStatus.INVALID_USER_LOGIN));
         //Spring Security 사용자 인증
         Authentication authenticationToken = new UsernamePasswordAuthenticationToken(request.getStudentId(), request.getPassword());
-        Authentication authentication = authenticationManagerBuilder.getObject().authenticate(authenticationToken);
+        Authentication authentication;
+        try {
+            authentication = authenticationManagerBuilder.getObject().authenticate(authenticationToken);
+        } catch (org.springframework.security.core.AuthenticationException invalidCredentials) {
+            throw new UserException(BaseResponseStatus.INVALID_USER_LOGIN);
+        }
 
         if (account.getTemporaryPasswordExpiresAt() != null) {
             if (!account.getTemporaryPasswordExpiresAt().isAfter(java.time.Instant.now())) {

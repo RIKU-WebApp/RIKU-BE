@@ -71,24 +71,26 @@ public class UserService {
         }
         String encodedPassword = passwordEncoder.encode(request.getPassword());
         User user = request.toEntity(request, encodedPassword);
-        Long userId;
-        try {
-            userId = userRepository.saveAndFlush(user).getId();
-        } catch (DataIntegrityViolationException ex) {
-            // Concurrent signups may both pass the existence checks before either insert commits.
-            for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
-                if (cause instanceof ConstraintViolationException violation && violation.getConstraintName() != null) {
-                    String key = violation.getConstraintName();
-                    switch (key.substring(key.lastIndexOf('.') + 1)) {
-                        case "UKdu5v5sr43g5bfnji4vb8hg5s3" -> throw SignupConflictException.phone();
-                        case "UKqh3otyipv2k9hqte4a1abcyhq" -> throw SignupConflictException.studentId();
-                    }
-                }
-            }
-            throw ex;
-        }
+        Long userId = saveAccount(user).getId();
         events.publishEvent(RankingChanged.members());
         return userId;
+    }
+
+    private User saveAccount(User user) {
+        try {
+            return userRepository.saveAndFlush(user);
+        } catch (DataIntegrityViolationException failure) {
+            for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+                if (cause instanceof ConstraintViolationException violation && violation.getConstraintName() != null) {
+                    String key = violation.getConstraintName().toLowerCase(java.util.Locale.ROOT);
+                    if (key.contains("uq_phone_normalized") || key.contains("ukdu5v5sr43g5bfnji4vb8hg5s3")) {
+                        throw SignupConflictException.phone();
+                    }
+                    if (key.contains("ukqh3otyipv2k9hqte4a1abcyhq")) throw SignupConflictException.studentId();
+                }
+            }
+            throw failure;
+        }
     }
 
     // 마이페이지 조회
@@ -177,6 +179,7 @@ public class UserService {
         // 프로필 업데이트
         boolean rankingChanged = !Objects.equals(user.getProfileImageUrl(), profileImageUrl);
         user.updateProfile(phone, password, profileImageUrl);
+        saveAccount(user);
         if (rankingChanged) events.publishEvent(RankingChanged.members());
     }
 
@@ -201,6 +204,7 @@ public class UserService {
         // 3. 출석 포인트 1점 적립
         UserPoint userPoint = UserPoint.dailyCheckIn(user, now);
         userPointRepository.save(userPoint);
+        events.publishEvent(new RIKU.server.domains.community.BadgeMembersChanged(java.util.Set.of(user.getId())));
         events.publishEvent(RankingChanged.points(List.of(userPoint)));
     }
 }

@@ -22,7 +22,7 @@ import static org.springframework.http.HttpHeaders.AUTHORIZATION;
 @Slf4j
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtTokenProvider jwtTokenProvider;
-    private final com.github.benmanes.caffeine.cache.Cache<String, Integer> budget =
+    private final com.github.benmanes.caffeine.cache.Cache<String, java.util.concurrent.atomic.AtomicInteger> budget =
             com.github.benmanes.caffeine.cache.Caffeine.newBuilder().maximumSize(20_000)
                     .expireAfterWrite(java.time.Duration.ofMinutes(1)).build();
 
@@ -34,12 +34,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 || ("GET".equals(request.getMethod()) && path.equals("/user/check-id"));
         if (publicAuth) {
             String key = request.getRemoteAddr() + "/" + path;
-            if (budget.asMap().getOrDefault(key, 0) >= 60) {
+            if (budget.get(key, ignored -> new java.util.concurrent.atomic.AtomicInteger()).incrementAndGet() > 60) {
                 response.setHeader("Retry-After", "60");
                 response.sendError(429);
                 return;
             }
-            budget.asMap().merge(key, 1, Integer::sum);
             filterChain.doFilter(request, response);
             return;
         }

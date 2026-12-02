@@ -40,7 +40,7 @@ class PasswordInquiryService {
 
     @Transactional
     public PasswordInquiry update(long id, Feedback.Status status, Long actor) {
-        PasswordInquiry inquiry = inquiries.findById(id)
+        PasswordInquiry inquiry = inquiries.findForUpdate(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "비밀번호 문의를 찾을 수 없습니다."));
         inquiry.updateStatus(status, actor);
         return inquiry;

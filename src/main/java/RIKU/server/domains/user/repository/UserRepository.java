@@ -43,6 +43,10 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query("select u from User u where u.studentId = :studentId")
     Optional<User> findForRenewal(@Param("studentId") String studentId);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.studentId in :ids order by u.id")
+    List<User> lockStudents(@Param("ids") List<String> ids);
+
     List<User> findByStudentIdIn(List<String> studentIds);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

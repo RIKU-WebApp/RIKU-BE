@@ -106,13 +106,14 @@ public class AdminService {
             BaseStatus previousStatus = user.getStatus();
             if (request.getUserRole() != null) {
                 updateUserStatus(user, request.getUserRole());
-                log.info("Member role update by {} for {} to {}", authMember.getId(), user.getId(), request.getUserRole());
+                MemberAdministrationAudit.record(authMember.getId(), user.getId(), "role", request.getUserRole());
             }
             rankingChanged |= previousStatus != user.getStatus();
 
             // 페이서 여부 수정
             if (request.getIsPacer() != null) {
                 user.updatePacer(request.getIsPacer());
+                MemberAdministrationAudit.record(authMember.getId(), user.getId(), "pacer", String.valueOf(request.getIsPacer()));
             }
         }
         if (!activeAdmins.isEmpty() && userRepository.countActiveAdmins() == 0) {
@@ -154,6 +155,7 @@ public class AdminService {
             User user = lookup.apply(request.getStudentId());
 
             user.updatePacer(request.getIsPacer());
+                MemberAdministrationAudit.record(authMember.getId(), user.getId(), "pacer", String.valueOf(request.getIsPacer()));
         });
     }
 
@@ -165,7 +167,7 @@ public class AdminService {
         Map<String, User> byStudentId = new HashMap<>();
         for (int start = 0; start < studentIds.size(); start += STUDENT_LOOKUP_BATCH_SIZE) {
             int end = Math.min(start + STUDENT_LOOKUP_BATCH_SIZE, studentIds.size());
-            userRepository.findByStudentIdIn(studentIds.subList(start, end))
+            userRepository.lockStudents(studentIds.subList(start, end))
                     .forEach(user -> byStudentId.put(user.getStudentId(), user));
         }
         // Preserve error order and the database's equality rules (including collation and nulls).
@@ -173,7 +175,7 @@ public class AdminService {
     }
 
     private User requireStudent(String studentId) {
-        return userRepository.findByStudentId(studentId)
+        return userRepository.findForRenewal(studentId)
                 .orElseThrow(() -> new UserException(BaseResponseStatus.USER_NOT_FOUND));
     }
 
@@ -195,7 +197,7 @@ public class AdminService {
         // 4. 비밀번호 인코딩 후 업데이트
         String encodedPassword = passwordEncoder.encode(tempPassword);
         user.issueTemporaryPassword(encodedPassword);
-        log.info("Password reset issued by member {} for member {}", authMember.getId(), userId);
+        MemberAdministrationAudit.record(authMember.getId(), userId, "temporary_password", "issued");
 
         return tempPassword;
     }
