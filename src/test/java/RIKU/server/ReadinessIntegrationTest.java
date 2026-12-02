@@ -1,6 +1,6 @@
 package RIKU.server;
 
-import com.amazonaws.services.s3.AmazonS3;
+import software.amazon.awssdk.services.s3.S3Client;
 import com.zaxxer.hikari.HikariDataSource;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
@@ -26,7 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         "management.endpoint.health.group.readiness.include=readinessState,db"
 })
 class ReadinessIntegrationTest {
-    @MockBean AmazonS3 amazonS3;
+    @MockBean S3Client amazonS3;
     @Autowired TestRestTemplate http;
     @Autowired ApplicationContext context;
     @Autowired DataSource dataSource;

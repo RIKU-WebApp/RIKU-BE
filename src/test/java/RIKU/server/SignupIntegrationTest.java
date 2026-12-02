@@ -2,7 +2,7 @@ package RIKU.server;
 
 import RIKU.server.domains.user.entity.User;
 import RIKU.server.domains.user.repository.UserRepository;
-import com.amazonaws.services.s3.AmazonS3;
+import software.amazon.awssdk.services.s3.S3Client;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,7 +35,7 @@ class SignupIntegrationTest {
     @Autowired ObjectMapper mapper;
     @Autowired UserRepository users;
     @Autowired JdbcTemplate db;
-    @MockBean AmazonS3 s3;
+    @MockBean S3Client s3;
 
     private ResultActions signup(String studentId, String phone, String password) throws Exception {
         return signup(studentId, phone, password, "테스트");
