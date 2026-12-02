@@ -40,6 +40,14 @@ public class SemesterRenewalService {
         return member.getUserRole();
     }
 
+    @Transactional
+    public void revoke(AuthMember admin, String term, String studentId) {
+        validate(admin, term);
+        var member = users.findForRenewal(studentId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        renewals.deleteByTermAndMember_Id(term, member.getId());
+    }
+
     private void validate(AuthMember admin, String term) {
         if (!admin.isAdmin()) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         if (!term.matches("20[0-9]{2}-[12]")) {

@@ -102,7 +102,7 @@ public class UserService {
         int totalPoints = userPointRepository.sumPointsByUserSince(user, fromUtc);
 
         // 3. 출석 완료한 참여내역 수
-        int participationCount = participantRepository.countByUserAndParticipantStatusAndCreatedAtGreaterThanEqual(user, ParticipantStatus.ATTENDED, fromUtc);
+        int participationCount = participantRepository.countByUserAndParticipantStatusAndPostDateGreaterThanEqual(user, ParticipantStatus.ATTENDED, fromUtc);
 
         // 4. 해당 월의 출석 현황 리스트
         LocalDate startDate = date.withDayOfMonth(1);
@@ -132,12 +132,20 @@ public class UserService {
     @Transactional
     public void updateProfile(AuthMember authMember, UpdateProfileRequest request) {
         // 유저 조회
-        User user = userRepository.findById(authMember.getId())
+        User user = userRepository.findForUpdate(authMember.getId())
                 .orElseThrow(() -> new UserException(BaseResponseStatus.USER_NOT_FOUND));
 
         // 전화번호 업데이트 (입력값이 있는 경우만 변경)
         String phone = (request.getPhone() != null && !request.getPhone().isEmpty()) ? request.getPhone() : user.getPhone();
 
+        if (request.getPhone() != null && !request.getPhone().isBlank()) {
+            phone = request.getPhone().replace("-", "");
+            if (userRepository.countOtherPhones(phone, user.getId()) != 0) throw SignupConflictException.phone();
+        }
+        if (request.getPassword() != null && !request.getPassword().isEmpty() &&
+                (request.getCurrentPassword() == null || !passwordEncoder.matches(request.getCurrentPassword(), user.getPassword()))) {
+            throw new UserException(BaseResponseStatus.INVALID_PASSWORD);
+        }
         // 비밀번호 업데이트 (입력값이 있는 경우만 변경)
         String password = (request.getPassword() != null && !request.getPassword().isEmpty())
                 ? passwordEncoder.encode(request.getPassword())
@@ -180,7 +188,8 @@ public class UserService {
                 .orElseThrow(() -> new UserException(BaseResponseStatus.USER_NOT_FOUND));
 
         // 2. UTC 기준 날짜로 변환
-        LocalDate kstToday = LocalDate.now(DateTimeUtils.getDefaultZone());
+        LocalDateTime now = LocalDateTime.now(java.time.ZoneOffset.UTC);
+        LocalDate kstToday = DateTimeUtils.toUserLocalDate(now);
         LocalDateTime utcStartOfToday = DateTimeUtils.startOfDayUtc(kstToday);
         LocalDateTime utcEndOfToday = DateTimeUtils.endOfDayUtc(kstToday);
 
@@ -190,7 +199,7 @@ public class UserService {
         }
 
         // 3. 출석 포인트 1점 적립
-        UserPoint userPoint = UserPoint.create(user, 1, "오늘의 출석", PointType.ADD_ATTENDANCE);
+        UserPoint userPoint = UserPoint.dailyCheckIn(user, now);
         userPointRepository.save(userPoint);
         events.publishEvent(RankingChanged.points(List.of(userPoint)));
     }

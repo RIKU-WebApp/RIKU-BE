@@ -42,17 +42,21 @@ public class JwtTokenProvider {
 
     public static final String BEARER = "Bearer ";
 
-    public JwtTokenProvider(@Value("${secret.jwt-secret-key}") String JWT_SECRET_KEY, UserRepository userRepository) {
+    private final RefreshSessions sessions;
+
+    public JwtTokenProvider(@Value("${secret.jwt-secret-key}") String JWT_SECRET_KEY, UserRepository userRepository, RefreshSessions sessions) {
+        this.sessions = sessions;
         this.userRepository = userRepository;
         this.key = Keys.hmacShaKeyFor(Decoders.BASE64.decode(JWT_SECRET_KEY));
     }
 
+    @org.springframework.transaction.annotation.Transactional
     public JwtInfo createToken(Authentication authentication) {
         AuthMember authMember = (AuthMember) authentication.getPrincipal();
 
         User user = userRepository.findById(authMember.getId())
                 .orElseThrow(() -> new UserException(BaseResponseStatus.USER_NOT_FOUND));
-        String version = credentialVersion(user.getPassword());
+        String version = credentialVersion(user.getSessionVersion() == null ? user.getPassword() : user.getPassword() + "/" + user.getSessionVersion());
         String accessToken = Jwts.builder()
                 .setIssuer(issuer).setAudience("riku-api").claim("purpose", "access")
                 .claim("credentialVersion", version).setIssuedAt(new Date())
@@ -63,13 +67,16 @@ public class JwtTokenProvider {
                 .signWith(key, SignatureAlgorithm.HS256)
                 .compact();
 
-        String refreshToken = Jwts.builder()
+        String refreshId = java.util.UUID.randomUUID().toString();
+        var expiration = new Date(System.currentTimeMillis() + JWT_REFRESH_EXPIRED_IN);
+        sessions.save(new RefreshSession(refreshId, user.getId(), expiration.toInstant()));
+        String refreshToken = Jwts.builder().setId(refreshId)
                 .setIssuer(issuer).setAudience("riku-api").claim("purpose", "refresh")
                 .claim("credentialVersion", version).setIssuedAt(new Date())
                 .setSubject(String.valueOf(authMember.getId()))
                 .claim("sid", authMember.getUsername())
                 .claim("role", authMember.getAuthorities().iterator().next().getAuthority())
-                .setExpiration(new Date(System.currentTimeMillis() + JWT_REFRESH_EXPIRED_IN))
+                .setExpiration(expiration)
                 .signWith(key, SignatureAlgorithm.HS256)
                 .compact();
 
@@ -107,12 +114,16 @@ public class JwtTokenProvider {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new UserException(BaseResponseStatus.USER_NOT_FOUND));
 
+        return authentication(user, claims);
+    }
+
+    private Authentication authentication(User user, Claims claims) {
         if (user.getStatus() != BaseStatus.ACTIVE) {
             throw new UserException(BaseResponseStatus.INACTIVE_USER);
         }
 
         if (!java.util.Objects.equals(user.getStudentId(), claims.get("sid", String.class))
-                || !java.util.Objects.equals(credentialVersion(user.getPassword()), claims.get("credentialVersion", String.class))) {
+                || !java.util.Objects.equals(credentialVersion(user.getSessionVersion() == null ? user.getPassword() : user.getPassword() + "/" + user.getSessionVersion()), claims.get("credentialVersion", String.class))) {
             throw new CustomJwtException(BaseResponseStatus.INVALID_TOKEN_TYPE);
         }
         List<GrantedAuthority> authorities = AuthorityUtils.createAuthorityList(user.getUserRole().getRole());
@@ -127,6 +138,31 @@ public class JwtTokenProvider {
         return new UsernamePasswordAuthenticationToken(authMember, "", authorities);
     }
 
+
+    @org.springframework.transaction.annotation.Transactional
+    public RIKU.server.domains.auth.dto.response.LoginUserResponse exchange(String token, boolean logout) {
+        try {
+            String raw = token.startsWith(BEARER) ? token.substring(BEARER.length()) : token;
+            Claims claims = Jwts.parserBuilder().setSigningKey(key).requireIssuer(issuer).requireAudience("riku-api")
+                    .require("purpose", "refresh").build().parseClaimsJws(raw).getBody();
+            User user = userRepository.findForUpdate(Long.valueOf(claims.getSubject()))
+                    .orElseThrow(() -> new CustomJwtException(BaseResponseStatus.INVALID_REFRESH_TOKEN));
+            Authentication member = authentication(user, claims);
+            if (claims.getId() == null || sessions.consume(claims.getId(), user.getId(), java.time.Instant.now()) != 1) {
+                throw new CustomJwtException(BaseResponseStatus.INVALID_REFRESH_TOKEN);
+            }
+            return logout ? null : RIKU.server.domains.auth.dto.response.LoginUserResponse.of(
+                    user.getId(), user.getStudentId(), createToken(member));
+        } catch (JwtException | IllegalArgumentException invalid) {
+            throw new CustomJwtException(BaseResponseStatus.INVALID_REFRESH_TOKEN);
+        }
+    }
+
+    @org.springframework.scheduling.annotation.Scheduled(cron="0 10 3 * * *", zone="Asia/Seoul")
+    @org.springframework.transaction.annotation.Transactional
+    public void purgeExpiredSessions() {
+        sessions.purge(java.time.Instant.now());
+    }
 
     private Claims parseAccess(String token) {
         Claims claims = Jwts.parserBuilder().setSigningKey(key)

@@ -28,6 +28,9 @@ public class PasswordInquiry {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    private Instant completedAt;
+    private Long completedBy;
+
     PasswordInquiry(String studentId, String name, String major, String phone) {
         this.studentId = studentId.trim();
         this.name = name.trim();
@@ -37,7 +40,11 @@ public class PasswordInquiry {
         this.createdAt = Instant.now();
     }
 
-    void updateStatus(Feedback.Status status) {
+    void updateStatus(Feedback.Status status, Long actor) {
+        if (this.status != status) {
+            completedAt = status == Feedback.Status.COMPLETED ? Instant.now() : null;
+            completedBy = status == Feedback.Status.COMPLETED ? actor : null;
+        }
         this.status = status;
     }
 }

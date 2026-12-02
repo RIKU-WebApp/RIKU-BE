@@ -9,5 +9,7 @@ public interface SemesterRenewalRepository extends JpaRepository<SemesterRenewal
     @Query("select r.member.studentId from SemesterRenewal r where r.term = :term")
     List<String> confirmedStudents(@Param("term") String term);
 
+    long deleteByTermAndMember_Id(String term, Long memberId);
+
     boolean existsByTermAndMember_Id(String term, Long memberId);
 }

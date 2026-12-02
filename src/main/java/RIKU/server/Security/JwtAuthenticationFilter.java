@@ -18,12 +18,31 @@ import java.io.IOException;
 
 import static org.springframework.http.HttpHeaders.AUTHORIZATION;
 
-@AllArgsConstructor
+@lombok.RequiredArgsConstructor
 @Slf4j
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtTokenProvider jwtTokenProvider;
+    private final com.github.benmanes.caffeine.cache.Cache<String, Integer> budget =
+            com.github.benmanes.caffeine.cache.Caffeine.newBuilder().maximumSize(20_000)
+                    .expireAfterWrite(java.time.Duration.ofMinutes(1)).build();
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
+        String path = request.getRequestURI().substring(request.getContextPath().length());
+        boolean publicAuth = ("POST".equals(request.getMethod()) && java.util.Set.of("/user/login", "/user/signup",
+                "/user/reissue", "/user/logout", "/user/password-inquiries").contains(path))
+                || ("GET".equals(request.getMethod()) && path.equals("/user/check-id"));
+        if (publicAuth) {
+            String key = request.getRemoteAddr() + "/" + path;
+            if (budget.asMap().getOrDefault(key, 0) >= 60) {
+                response.setHeader("Retry-After", "60");
+                response.sendError(429);
+                return;
+            }
+            budget.asMap().merge(key, 1, Integer::sum);
+            filterChain.doFilter(request, response);
+            return;
+        }
         String token = resolveToken(request);
 
         log.debug("Request URI: " + request.getRequestURI());

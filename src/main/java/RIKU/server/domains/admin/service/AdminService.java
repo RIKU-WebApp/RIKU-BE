@@ -35,6 +35,7 @@ import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+@lombok.extern.slf4j.Slf4j
 @Service
 @Transactional(readOnly = true)
 @RequiredArgsConstructor
@@ -93,7 +94,10 @@ public class AdminService {
             throw new UserException(BaseResponseStatus.UNAUTHORIZED_USER);
         }
 
-        var lookup = studentLookup(requests.stream().filter(Objects::nonNull).map(UpdateUsersRequest::getStudentId).toList());
+        if (requests.stream().anyMatch(Objects::isNull)) throw new UserException(BaseResponseStatus.INVALID_FIELD);
+        var activeAdmins = requests.stream().anyMatch(r -> r.getUserRole() != null)
+                ? userRepository.lockActiveAdmins() : List.<User>of();
+        var lookup = studentLookup(requests.stream().map(UpdateUsersRequest::getStudentId).toList());
         boolean rankingChanged = false;
         for (UpdateUsersRequest request : requests) {
             User user = lookup.apply(request.getStudentId());
@@ -102,6 +106,7 @@ public class AdminService {
             BaseStatus previousStatus = user.getStatus();
             if (request.getUserRole() != null) {
                 updateUserStatus(user, request.getUserRole());
+                log.info("Member role update by {} for {} to {}", authMember.getId(), user.getId(), request.getUserRole());
             }
             rankingChanged |= previousStatus != user.getStatus();
 
@@ -109,6 +114,10 @@ public class AdminService {
             if (request.getIsPacer() != null) {
                 user.updatePacer(request.getIsPacer());
             }
+        }
+        if (!activeAdmins.isEmpty() && userRepository.countActiveAdmins() == 0) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,
+                    "활성 관리자 한 명 이상이 필요합니다.");
         }
         if (rankingChanged) events.publishEvent(RankingChanged.members());
     }
@@ -125,7 +134,7 @@ public class AdminService {
             throw new UserException(BaseResponseStatus.UNAUTHORIZED_USER);
         }
 
-        return userRepository.findByIsPacer(Boolean.TRUE)
+        return userRepository.findByIsPacerAndStatus(Boolean.TRUE, BaseStatus.ACTIVE)
                 .stream()
                 .map(ReadPacersResponse::of)
                 .collect(Collectors.toList());
@@ -139,7 +148,8 @@ public class AdminService {
             throw new UserException(BaseResponseStatus.UNAUTHORIZED_USER);
         }
 
-        var lookup = studentLookup(requests.stream().filter(Objects::nonNull).map(AuthorizePacerRequest::getStudentId).toList());
+        if (requests.stream().anyMatch(Objects::isNull)) throw new UserException(BaseResponseStatus.INVALID_FIELD);
+        var lookup = studentLookup(requests.stream().map(AuthorizePacerRequest::getStudentId).toList());
         requests.forEach(request -> {
             User user = lookup.apply(request.getStudentId());
 
@@ -176,7 +186,7 @@ public class AdminService {
         }
 
         // 2. 유저 조회
-        User user = userRepository.findById(userId)
+        User user = userRepository.findForUpdate(userId)
                 .orElseThrow(() -> new UserException(BaseResponseStatus.USER_NOT_FOUND));
 
         // 3. 임시 비밀번호 생성 (8~20자, 영문+숫자+특수문자 포함)
@@ -184,7 +194,8 @@ public class AdminService {
 
         // 4. 비밀번호 인코딩 후 업데이트
         String encodedPassword = passwordEncoder.encode(tempPassword);
-        user.updatePassword(encodedPassword);
+        user.issueTemporaryPassword(encodedPassword);
+        log.info("Password reset issued by member {} for member {}", authMember.getId(), userId);
 
         return tempPassword;
     }
@@ -206,7 +217,7 @@ public class AdminService {
             case "INACTIVE" -> {
                 user.updateStatus(BaseStatus.INACTIVE);
             }
-            default -> throw new IllegalArgumentException("Invalid userRole: " + userRole);
+            default -> throw new UserException(BaseResponseStatus.INVALID_USER_ROLE);
         }
     }
 

@@ -28,9 +28,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
         return members;
     }
 
-    @Query("select new RIKU.server.domains.point.ranking.RankingMember(u.id, u.name, u.profileImageUrl) " +
-            "from User u where u.status = :status and u.id not in :excludedIds")
-    List<RankingMember> findRankingMembers(@Param("status") BaseStatus status, @Param("excludedIds") Set<Long> excludedIds);
+    @Query("select new RIKU.server.domains.point.ranking.RankingMember(u.id, u.name, u.profileImageUrl, u.rankingTabHidden) " +
+            "from User u where u.status = :status and u.rankingExcluded = false")
+    List<RankingMember> findRankingMembers(@Param("status") BaseStatus status);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from User u where u.id = :id")
@@ -44,6 +44,18 @@ public interface UserRepository extends JpaRepository<User, Long> {
     Optional<User> findForRenewal(@Param("studentId") String studentId);
 
     List<User> findByStudentIdIn(List<String> studentIds);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.userRole = RIKU.server.domains.user.entity.UserRole.ADMIN and u.status = RIKU.server.global.entity.BaseStatus.ACTIVE order by u.id")
+    List<User> lockActiveAdmins();
+
+    @Query("select count(u) from User u where u.userRole = RIKU.server.domains.user.entity.UserRole.ADMIN and u.status = RIKU.server.global.entity.BaseStatus.ACTIVE")
+    long countActiveAdmins();
+
+    List<User> findByIsPacerAndStatus(Boolean pacer, BaseStatus status);
+
+    @Query("select count(u) from User u where replace(u.phone, '-', '') = :digits and u.id <> :id")
+    long countOtherPhones(@Param("digits") String digits, @Param("id") Long id);
 
     // 상태로 조회
     List<User> findByStatus(BaseStatus status);

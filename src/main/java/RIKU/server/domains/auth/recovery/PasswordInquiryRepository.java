@@ -15,6 +15,10 @@ interface PasswordInquiryRepository extends JpaRepository<PasswordInquiry, Long>
             """, nativeQuery = true)
     void lockSubmissionSlot(int slot);
 
+    @Modifying
+    @Query("delete from PasswordInquiry p where p.completedAt <= :cutoff")
+    int purge(Instant cutoff);
+
     boolean existsByStudentIdAndNameAndMajorAndPhoneAndCreatedAtAfter(
             String studentId, String name, String major, String phone, Instant cutoff);
 }

@@ -114,7 +114,7 @@ class AdminSecurityTest {
     @Test void roleDemotionTakesEffectImmediately() throws Exception {
         String token = tokens(admin).getAccessToken();
         admin.updateUserRole(UserRole.MEMBER);
-        mvc.perform(get("/admin").header("Authorization", token)).andExpect(status().isForbidden());
+        mvc.perform(get("/admin").header("Authorization", token)).andExpect(status().isUnauthorized());
     }
     @Test void privateProfileRequiresAuthentication() throws Exception {
         mvc.perform(get("/user/profile/detail")).andExpect(status().isUnauthorized());

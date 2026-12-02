@@ -49,13 +49,11 @@ public class FieldValidationControllerAdvice {
     }
 
     private BaseResponse<Object> getFieldErrorsDtos(BindingResult binding) {
-        boolean privateValues = binding.getTarget() instanceof SignUpUserRequest
-                || binding.getTarget() instanceof PasswordInquiryController.SubmitRequest;
         FieldErrorsDto build = FieldErrorsDto.builder().errors(
                         binding.getFieldErrors().stream().map(fieldError ->
                                 new FieldValidationError(
                                         fieldError.getField(),
-                                        privateValues ? null : String.valueOf(fieldError.getRejectedValue()),
+                                        null,
                                         fieldError.getDefaultMessage())
                         ).toList())
                 .build();
@@ -70,15 +68,15 @@ public class FieldValidationControllerAdvice {
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
-    @ResponseStatus(HttpStatus.METHOD_NOT_ALLOWED)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
     public BaseResponse<?> handleTypeMismatchException(MethodArgumentTypeMismatchException ex) {
         log.info("MethodArgumentTypeMismatchException");
 
         String msg = messageTypeMismatchException.get(ex.getName());
-        if(msg == null) msg = ex.getMessage();
+        if(msg == null) msg = "입력 형식을 확인해주세요.";
 
         return new BaseResponse<>(METHOD_ARGUMENT_TYPE_MISMATCH,
-                new FieldValidationError(ex.getName(), (String) ex.getValue(), msg));
+                new FieldValidationError(ex.getName(), null, msg));
     }
 
     @ExceptionHandler(InvalidFormatException.class)
@@ -89,8 +87,8 @@ public class FieldValidationControllerAdvice {
         FieldErrorsDto build = FieldErrorsDto.builder().errors(
                 Collections.singletonList(new FieldValidationError(
                         extractFieldName(ex.getPath().toString()),
-                        (String) ex.getValue(),
-                        ex.getOriginalMessage()))).build();
+                        null,
+                        "입력 형식을 확인해주세요."))).build();
 
         return new BaseResponse<>(INVALID_FIELD, build);
     }

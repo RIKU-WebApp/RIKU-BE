@@ -40,6 +40,13 @@ public class AdminController {
         return new BaseResponse<>(semesterRenewals.confirmedStudents(admin, term));
     }
 
+    @DeleteMapping("/admin/renewals/{term}/{studentId}")
+    public BaseResponse<Boolean> revokeRenewal(@AuthenticationPrincipal AuthMember admin,
+                                                @PathVariable String term, @PathVariable String studentId) {
+        semesterRenewals.revoke(admin, term, studentId);
+        return new BaseResponse<>(true);
+    }
+
     @Operation(summary = "회원 학기 연장 확정")
     @PutMapping("/admin/renewals/{term}/{studentId}")
     public BaseResponse<UserRole> confirmRenewal(@AuthenticationPrincipal AuthMember admin, @PathVariable String term,

@@ -23,6 +23,21 @@ import org.springframework.web.bind.annotation.*;
 @Tag(name = "Auth", description = "인가 인증 관련 API")
 public class AuthController {
     private final AuthService authService;
+    private final RIKU.server.security.JwtTokenProvider tokens;
+
+    public record RefreshRequest(@jakarta.validation.constraints.NotBlank String refreshToken) {}
+
+    @PostMapping("/reissue")
+    public BaseResponse<LoginUserResponse> reissue(@jakarta.validation.Valid @RequestBody RefreshRequest request) {
+        return new BaseResponse<>(tokens.exchange(request.refreshToken(), false));
+    }
+
+    @PostMapping("/logout")
+    public BaseResponse<Boolean> logout(@jakarta.validation.Valid @RequestBody RefreshRequest request) {
+        tokens.exchange(request.refreshToken(), true);
+        return new BaseResponse<>(true);
+    }
+
 
     @Operation(summary = "로그인", description = """
             

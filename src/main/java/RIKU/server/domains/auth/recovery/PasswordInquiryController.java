@@ -37,7 +37,7 @@ public class PasswordInquiryController {
     }
 
     @PatchMapping("/admin/password-inquiries/{id}")
-    public BaseResponse<PasswordInquiry> update(@PathVariable long id, @Valid @RequestBody StatusRequest request) {
-        return new BaseResponse<>(service.update(id, request.status()));
+    public BaseResponse<PasswordInquiry> update(@org.springframework.security.core.annotation.AuthenticationPrincipal RIKU.server.security.AuthMember admin, @PathVariable long id, @Valid @RequestBody StatusRequest request) {
+        return new BaseResponse<>(service.update(id, request.status(), admin.getId()));
     }
 }
