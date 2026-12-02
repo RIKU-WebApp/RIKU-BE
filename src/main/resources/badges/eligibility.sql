@@ -15,13 +15,13 @@ __VISITS__, days AS (SELECT DISTINCT user_id,DATE_SUB(DATE(local_time),INTERVAL 
  UNION ALL SELECT user_id,'weekends',SUM(WEEKDAY(local_time)>=5) FROM visits GROUP BY user_id
  UNION ALL SELECT user_id,'streak',MAX(n) FROM streaks GROUP BY user_id
  UNION ALL SELECT p.user_id,'hosted',COUNT(*) FROM post p
- WHERE p.status='ACTIVE' AND p.post_status='CLOSED' AND EXISTS
+ WHERE p.status='ACTIVE' AND p.post_status='CLOSED' /* hosted-members */ AND EXISTS
  (SELECT 1 FROM participant a WHERE a.post_id=p.post_id AND a.user_id<>p.user_id AND a.participant_status='ATTENDED') GROUP BY p.user_id
  UNION ALL SELECT user_id,'verifiedKm',COALESCE(SUM(km),0) FROM visits GROUP BY user_id
  UNION ALL SELECT user_id,'monthlyRank',CASE WHEN best_rank=1 THEN 3 WHEN best_rank<=3 THEN 2 WHEN best_rank<=10 THEN 1 ELSE 0 END FROM monthly_places
- UNION ALL SELECT user_id,'checkins',COUNT(DISTINCT DATE(DATE_ADD(created_at,INTERVAL 9 HOUR))) FROM user_point WHERE point_type='ADD_ATTENDANCE' GROUP BY user_id
+ UNION ALL SELECT user_id,'checkins',COUNT(DISTINCT DATE(DATE_ADD(created_at,INTERVAL 9 HOUR))) FROM user_point WHERE point_type='ADD_ATTENDANCE' /* daily-members */ GROUP BY user_id
  UNION ALL SELECT user_id,'fourSeasons',CASE WHEN COUNT(*)=4 AND MIN(n)>=5 THEN 6 WHEN COUNT(*)=4 AND MIN(n)>=2 THEN 5 ELSE COUNT(*) END FROM season_counts GROUP BY user_id
- UNION ALL SELECT user_id,'certificateDays',COUNT(DISTINCT date) FROM run_certificate GROUP BY user_id
+ UNION ALL SELECT user_id,'certificateDays',COUNT(DISTINCT date) FROM run_certificate /* certificate-members */ GROUP BY user_id
  __RECORD_PEAKS__
 ), rules AS (
  SELECT * FROM JSON_TABLE(?, '$[*]' COLUMNS(
@@ -31,5 +31,5 @@ __VISITS__, days AS (SELECT DISTINCT user_id,DATE_SUB(DATE(local_time),INTERVAL 
  SELECT DISTINCT m.user_id, r.code
  FROM base_metrics m JOIN rules r ON BINARY r.metric=BINARY m.metric AND m.n>=r.goal
 )
-SELECT u.user_id,u.status,q.code FROM users u LEFT JOIN qualified q ON q.user_id=u.user_id
+SELECT u.user_id,u.status,q.code FROM users u LEFT JOIN qualified q ON q.user_id=u.user_id /* active-members */
 ORDER BY u.user_id,q.code

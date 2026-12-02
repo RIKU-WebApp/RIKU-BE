@@ -50,3 +50,7 @@ ON DUPLICATE KEY UPDATE job_name=badge_job_lock.job_name;
 CREATE TABLE IF NOT EXISTS badge_semester_start (
   starts_on DATE NOT NULL PRIMARY KEY
 ) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS badge_dirty_member (
+    user_id BIGINT PRIMARY KEY
+) ENGINE=InnoDB;

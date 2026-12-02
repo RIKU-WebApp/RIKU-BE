@@ -24,9 +24,9 @@ pending AS (
  UNION ALL SELECT user_id,'months',day_on,ROW_NUMBER() OVER(PARTITION BY user_id ORDER BY day_on)
  FROM (SELECT user_id,MIN(DATE(local_time)) AS day_on FROM visits GROUP BY user_id,EXTRACT(YEAR_MONTH FROM local_time)) m
  UNION ALL SELECT user_id,'checkins',day_on,ROW_NUMBER() OVER(PARTITION BY user_id ORDER BY day_on)
- FROM (SELECT DISTINCT user_id,DATE(TIMESTAMPADD(HOUR,9,created_at)) AS day_on FROM user_point WHERE point_type='ADD_ATTENDANCE') c
+ FROM (SELECT DISTINCT user_id,DATE(TIMESTAMPADD(HOUR,9,created_at)) AS day_on FROM user_point WHERE point_type='ADD_ATTENDANCE' /* daily-members */) c
  UNION ALL SELECT p.user_id,'hosted',DATE(TIMESTAMPADD(HOUR,9,p.date)),ROW_NUMBER() OVER(PARTITION BY p.user_id ORDER BY p.date,p.post_id)
- FROM post p WHERE p.status='ACTIVE' AND p.post_status='CLOSED' AND EXISTS
+ FROM post p WHERE p.status='ACTIVE' AND p.post_status='CLOSED' /* hosted-members */ AND EXISTS
  (SELECT 1 FROM participant a WHERE a.post_id=p.post_id AND a.user_id<>p.user_id AND a.participant_status='ATTENDED')
 ), hits AS (
  SELECT g.user_id,g.badge_code,MIN(DATE(v.local_time)) AS achieved_on FROM pending g JOIN totals v ON g.user_id=v.user_id

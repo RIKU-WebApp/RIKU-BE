@@ -22,6 +22,7 @@ public class AutomaticBadges {
             "REGULAR","FLASH","TRAINING","EVENT","hosted","verifiedKm","personalKm","monthlyRank","checkins","fourSeasons","certificateDays");
     private final JdbcTemplate db;
     private final String snapshot, catalog, memberDistance, history;
+    private final String scopedSnapshot, scopedHistory;
     private static final String MISSING_HISTORY = " WHERE NOT EXISTS (SELECT 1 FROM badge_activity_date d WHERE d.user_id=g.user_id AND d.badge_code=g.badge_code)";
     private final NavigableMap<Integer, CommunityService.Badge> clubMilestones = new TreeMap<>();
     private final BadgeStorage storage;
@@ -43,14 +44,21 @@ public class AutomaticBadges {
                 )
                 """).replace("__MEMBER_FILTER__", "AND a.user_id=?")
                 + " SELECT COALESCE(SUM(km),0) FROM visits";
-        snapshot = new ClassPathResource("badges/eligibility.sql").getContentAsString(StandardCharsets.UTF_8)
-                .replace("__VISITS__",visits.replace("__MEMBER_FILTER__",""))
-                .replace("__MONTHLY_RANKS__", storage.rankingsEnabled() ? monthly : "SELECT NULL AS user_id, NULL AS best_rank WHERE FALSE")
+        String eligibility = new ClassPathResource("badges/eligibility.sql").getContentAsString(StandardCharsets.UTF_8)
+
                 .replace("__RECORD_PEAKS__", new ClassPathResource("badges/record-peaks.sql").getContentAsString(StandardCharsets.UTF_8));
+        String noRanks = "SELECT NULL AS user_id, NULL AS best_rank WHERE FALSE";
+        snapshot = eligibility.replace("__VISITS__", visits.replace("__MEMBER_FILTER__", ""))
+                .replace("__MONTHLY_RANKS__", storage.rankingsEnabled() ? monthly : noRanks);
+        String memberVisits = visits.replace("__MEMBER_FILTER__", "AND a.user_id IN (:members)")
+                .replace("/*__MEMBER_PACER_SCOPE__*/", "AND EXISTS (SELECT 1 FROM participant m WHERE m.post_id=legacy.post_id AND m.user_id IN (:members))");
+        scopedSnapshot = memberScope(eligibility.replace("__VISITS__", memberVisits).replace("__MONTHLY_RANKS__", noRanks));
         String definitions = new ClassPathResource("badges/series.json").getContentAsString(StandardCharsets.UTF_8);
-        history = new ClassPathResource("badges/achievement-history.sql").getContentAsString(StandardCharsets.UTF_8)
-                .replace("__VISITS__", visits.replace("__MEMBER_FILTER__",""))
+        String historyTemplate = new ClassPathResource("badges/achievement-history.sql").getContentAsString(StandardCharsets.UTF_8)
                 .replace("__MISSING__", MISSING_HISTORY);
+        history = historyTemplate.replace("__VISITS__", visits.replace("__MEMBER_FILTER__", ""));
+        scopedHistory = memberScope(historyTemplate.replace("__VISITS__", memberVisits))
+                .replace(MISSING_HISTORY, MISSING_HISTORY + " AND g.user_id IN (:members)");
         var families = new HashSet<String>();
         var ordered = new ArrayList<com.fasterxml.jackson.databind.JsonNode>();
         var rules = mapper.createArrayNode();
@@ -85,6 +93,39 @@ public class AutomaticBadges {
             if (!id.equals("monthlyRank")) previewFamilies.add(List.copyOf(codes));
         }
         catalog = rules.toString();
+    }
+
+    private static String memberScope(String sql) {
+        return sql.replace("/* hosted-members */", "AND p.user_id IN (:members)")
+                .replace("/* daily-members */", "AND user_id IN (:members)")
+                .replace("/* certificate-members */", "WHERE user_id IN (:members)")
+                .replace("/* peak-members */", "AND user_id IN (:members)")
+                .replace("/* active-members */", "WHERE u.user_id IN (:members)")
+                .replace("JSON_TABLE(?,", "JSON_TABLE(:catalog,");
+    }
+
+    @org.springframework.transaction.event.TransactionalEventListener(phase=org.springframework.transaction.event.TransactionPhase.BEFORE_COMMIT)
+    public void markChanged(BadgeMembersChanged event) {
+        if (!storage.enabled() || event.members().isEmpty()) return;
+        db.batchUpdate("INSERT INTO badge_dirty_member(user_id) VALUES (?) ON DUPLICATE KEY UPDATE user_id=VALUES(user_id)",
+                event.members().stream().sorted().toList(), 250, (ps,id) -> ps.setLong(1,id));
+    }
+
+    @Transactional
+    public void reconcileChanges() {
+        if (!storage.enabled()) return;
+        db.queryForObject("SELECT job_name FROM badge_job_lock WHERE job_name='catalog' FOR UPDATE", String.class);
+        var ids = db.queryForList("SELECT user_id FROM badge_dirty_member ORDER BY user_id LIMIT 100 FOR UPDATE", Long.class);
+        if (ids.isEmpty()) return;
+        var named = new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(db);
+        var params = java.util.Map.of("members", ids, "catalog", catalog);
+        var due = named.query("SELECT s.user_id,s.code FROM (" + scopedSnapshot
+                + ") s LEFT JOIN automatic_badge_grant g ON g.user_id=s.user_id AND BINARY g.badge_code=BINARY s.code "
+                + "WHERE s.status='ACTIVE' AND s.code IS NOT NULL AND g.user_id IS NULL ORDER BY s.user_id,s.code",
+                params, (rs,n) -> new Grant(rs.getLong(1), rs.getString(2)));
+        persist(due);
+        if (!due.isEmpty()) named.update("INSERT INTO badge_activity_date(user_id,badge_code,achieved_on) " + scopedHistory, params);
+        named.update("DELETE FROM badge_dirty_member WHERE user_id IN (:members)", params);
     }
 
     List<CommunityService.Badge> clubBadgesAt(java.math.BigDecimal distance) {
@@ -166,7 +207,10 @@ class AutomaticBadgeSchedule {
     private final AutomaticBadges badges;
     AutomaticBadgeSchedule(AutomaticBadges badges){this.badges=badges;}
     @Scheduled(fixedDelayString="${riku.badges.auto-grant.delay-ms:300000}")
-    public void reconcile(){badges.reconcile();}
+    public void reconcile(){badges.reconcileChanges();}
+
+    @Scheduled(cron="0 10 4 * * *", zone="Asia/Seoul")
+    public void reconcileAll(){badges.reconcile();}
 }
 
 @Service
@@ -174,6 +218,6 @@ class AutomaticBadgeSchedule {
 class RankHonorSchedule {
     private final RankHonors honors;
     RankHonorSchedule(RankHonors honors){this.honors=honors;}
-    @Scheduled(fixedDelayString="${riku.badges.auto-grant.delay-ms:300000}")
+    @Scheduled(cron="0 20 4 * * *", zone="Asia/Seoul")
     public void reconcile(){honors.settle();}
 }
