@@ -24,8 +24,9 @@ def main():
     aws("s3api", "put-object", "--bucket", env["ARTIFACT_BUCKET"], "--key", key,
         "--body", str(artifact), "--if-none-match", "*", "--server-side-encryption", "AES256")
     command = aws("ssm", "send-command", "--instance-ids", env["INSTANCE_ID"],
-                  "--document-name", env["DOCUMENT_NAME"], "--document-version", "1",
-                  "--parameters", json.dumps({"ArtifactKey": [key], "Sha256": [checksum]}),
+                  "--document-name", env["DOCUMENT_NAME"], "--document-version", "$DEFAULT",
+                  "--parameters", json.dumps({"ArtifactKey": [key], "Sha256": [checksum],
+                                              "ScriptSha256": [hashlib.sha256(Path("deploy/deploy.sh").read_bytes()).hexdigest()]}),
                   "--timeout-seconds", "120", "--comment", f'RIKU {env["GITHUB_SHA"]}')
     command_id = command["Command"]["CommandId"]
     print(f"SSM command: {command_id}", flush=True)

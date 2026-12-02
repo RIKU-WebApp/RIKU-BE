@@ -82,10 +82,14 @@ Resources:
     Type: AWS::SSM::Document
     Properties:
       DocumentType: Command
+      UpdateMethod: NewVersion
       Content:
         schemaVersion: '2.2'
         description: Deploy a checksummed production JAR using the installed root-owned script
         parameters:
+          ScriptSha256:
+            type: String
+            allowedPattern: '^[0-9a-f]{64}$'
           ArtifactKey:
             type: String
             allowedPattern: '^releases/prod/[0-9a-f]{40}/[0-9]+-[0-9]+/app\.jar$'
@@ -98,15 +102,20 @@ Resources:
             inputs:
               timeoutSeconds: '900'
               runCommand:
+                - "echo '{{ ScriptSha256 }}  /usr/local/sbin/riku-deploy' | sha256sum --check --status || exit 7"
                 - "/usr/local/sbin/riku-deploy prod '{{ ArtifactKey }}' '{{ Sha256 }}'"
   DevelopmentDocument:
     Type: AWS::SSM::Document
     Properties:
       DocumentType: Command
+      UpdateMethod: NewVersion
       Content:
         schemaVersion: '2.2'
         description: Deploy a checksummed development JAR using the installed root-owned script
         parameters:
+          ScriptSha256:
+            type: String
+            allowedPattern: '^[0-9a-f]{64}$'
           ArtifactKey:
             type: String
             allowedPattern: '^releases/dev/[0-9a-f]{40}/[0-9]+-[0-9]+/app\.jar$'
@@ -119,6 +128,7 @@ Resources:
             inputs:
               timeoutSeconds: '900'
               runCommand:
+                - "echo '{{ ScriptSha256 }}  /usr/local/sbin/riku-deploy' | sha256sum --check --status || exit 7"
                 - "/usr/local/sbin/riku-deploy dev '{{ ArtifactKey }}' '{{ Sha256 }}'"
   ProductionRole:
     Type: AWS::IAM::Role

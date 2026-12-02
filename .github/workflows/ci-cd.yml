@@ -124,5 +124,9 @@ jobs:
           role-to-assume: ${{ env.ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
           role-session-name: riku-${{ github.run_id }}
+      - name: Check that the tested revision is still the branch head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
       - name: Publish the tested build and deploy through SSM
         run: python3 deploy/run-command.py

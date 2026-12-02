@@ -71,16 +71,26 @@ class DeployTest(unittest.TestCase):
         self.assertEqual(self.jar.read_bytes(), b"new")
         self.assertEqual(next((self.root / "riku/releases/prod").glob("legacy-*.jar")).read_bytes(), b"old")
 
-    def test_legacy_readiness_fallback(self):
+    def test_unhealthy_previous_release_prevents_deployment(self):
         result = self.run_deploy("legacy")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.jar.read_bytes(), b"new")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.jar.read_bytes(), b"old")
+        self.assertFalse((self.root / "restarts").exists())
 
     def test_bad_checksum_does_not_restart_or_replace_old_jar(self):
         result = self.run_deploy(checksum="0" * 64)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.jar.read_bytes(), b"old")
         self.assertFalse((self.root / "restarts").exists())
+
+    def test_failed_stage_is_reclaimed(self):
+        self.assertNotEqual(self.run_deploy("download_fail").returncode, 0)
+        self.assertEqual(list((self.root / "riku/releases/prod").iterdir()), [])
+
+    def test_older_workflow_cannot_replace_newer_release(self):
+        self.assertEqual(self.run_deploy(key=KEY.replace("/1-1/", "/2-1/")).returncode, 0)
+        self.assertEqual(self.run_deploy().returncode, 6)
+        self.assertEqual((self.root / "restarts").read_text().count("restart"), 1)
 
     def test_failed_download_does_not_restart(self):
         result = self.run_deploy("download_fail")
