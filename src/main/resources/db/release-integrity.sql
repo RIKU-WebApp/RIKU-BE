@@ -91,4 +91,8 @@ SET @ddl = IF(EXISTS (SELECT 1 FROM information_schema.statistics WHERE table_sc
 PREPARE patch FROM @ddl;
 EXECUTE patch;
 DEALLOCATE PREPARE patch;
+SET @ddl = IF(EXISTS (SELECT 1 FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='pacer' AND index_name='uq_pacer_post_user'), 'SELECT 1', 'CREATE UNIQUE INDEX uq_pacer_post_user ON pacer(post_id,user_id)');
+PREPARE patch FROM @ddl;
+EXECUTE patch;
+DEALLOCATE PREPARE patch;
 SET SESSION lock_wait_timeout=DEFAULT;

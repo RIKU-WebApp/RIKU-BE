@@ -196,9 +196,10 @@ class BadgeMysqlIntegrationTest {
         db.update("INSERT INTO run_certificate VALUES(121,'2025-01-05')");
         paused.reconcile(); assertTrue(paused.grants(121).isEmpty());
         // Simulate a transaction failure after all inserts; retry from two workers.
-        tx.executeWithoutResult(s->{engine.reconcile();s.setRollbackOnly();});
+        tx.executeWithoutResult(s -> engine.markChanged(new BadgeMembersChanged(java.util.Set.of(121L))));
+        tx.executeWithoutResult(s->{engine.reconcileChanges();s.setRollbackOnly();});
         assertTrue(paused.grants(121).isEmpty());
-        Runnable run=()->tx.executeWithoutResult(s->engine.reconcile());
+        Runnable run=()->tx.executeWithoutResult(s->engine.reconcileChanges());
         CompletableFuture.allOf(CompletableFuture.runAsync(run),CompletableFuture.runAsync(run)).join();
         assertEquals(List.of("certificateDays_1"),paused.grants(121).stream().map(CommunityService.Badge::code).toList());
         assertEquals(stamp,db.queryForObject("SELECT MIN(granted_at) FROM automatic_badge_grant WHERE user_id=100",java.sql.Timestamp.class));
@@ -243,6 +244,44 @@ class BadgeMysqlIntegrationTest {
         renewal.execute(ds);
         assertThrows(org.springframework.dao.DuplicateKeyException.class, () -> db.update(confirm, "2027-1"));
         assertEquals(1, db.update(confirm, "2027-2"));
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM badge_dirty_member", Integer.class));
+        // Keep the deliberate duplicate attendance fixture. A release must refuse it until reconciled.
+        db.execute("ALTER TABLE users ADD COLUMN phone VARCHAR(255)");
+        new ResourceDatabasePopulator(new ClassPathResource("db/password-inquiry.sql")).execute(ds);
+        new ResourceDatabasePopulator(new ClassPathResource("db/regular-run-records.sql")).execute(ds);
+        var release = new ResourceDatabasePopulator(new ClassPathResource("db/release-integrity.sql"));
+        assertThrows(org.springframework.jdbc.datasource.init.ScriptStatementFailedException.class, () -> release.execute(ds));
+        db.execute("RENAME TABLE participant TO participant_badge_fixture");
+        db.execute("CREATE TABLE participant LIKE participant_badge_fixture");
+        db.update("INSERT INTO participant SELECT post_id,user_id,MIN(participant_group),MIN(participant_status) FROM participant_badge_fixture GROUP BY post_id,user_id");
+        release.execute(ds);
+        release.execute(ds);
+        assertThrows(org.springframework.dao.DuplicateKeyException.class,
+                () -> db.update("INSERT INTO participant(post_id,user_id) VALUES(0,101)"));
+        assertThrows(org.springframework.dao.DuplicateKeyException.class, () -> db.update("INSERT INTO pacer(post_id,user_id) VALUES(0,100)"));
+        db.update("UPDATE users SET phone='010-1234-5678' WHERE user_id=100");
+        assertThrows(org.springframework.dao.DuplicateKeyException.class,
+                () -> db.update("UPDATE users SET phone='01012345678' WHERE user_id=101"));
+        for (String query : List.of(
+                "SELECT point FROM user_point WHERE user_id=100 AND point_type='ADD_ATTENDANCE' AND created_at='2025-10-15'",
+                "SELECT user_id,SUM(point) FROM user_point WHERE created_at>='2025-10-01' AND created_at<'2025-11-01' GROUP BY user_id")) {
+            System.out.println("RELEASE_INDEX_PLAN " + db.queryForObject("EXPLAIN ANALYZE " + query, String.class));
+        }
+        var plan = db.queryForMap("EXPLAIN SELECT point FROM user_point WHERE user_id=100 AND point_type='ADD_ATTENDANCE' AND created_at='2025-10-15'");
+        assertTrue(plan.get("possible_keys").toString().contains("ix_point_daily"));
+        db.update("INSERT INTO user_point(user_id,attendance_day) VALUES(100,'2026-12-02')");
+        assertThrows(org.springframework.dao.DuplicateKeyException.class,
+                () -> db.update("INSERT INTO user_point(user_id,attendance_day) VALUES(100,'2026-12-02')"));
+        db.execute("ALTER TABLE user_point ADD COLUMN point_id BIGINT AUTO_INCREMENT UNIQUE, ADD COLUMN post_id BIGINT");
+        db.update("INSERT INTO user_point(user_id,point,point_type,created_at,post_id) VALUES(100,5,'ADD_FLASH_JOIN','2025-02-01',105)");
+        try (var connection = ds.getConnection()) {
+            connection.createStatement().execute("SET @first_point_id=1, @last_point_id=100000");
+            var repair = new ResourceDatabasePopulator(new FileSystemResource("deploy/sql/repair-run-point-period.mysql.sql"));
+            repair.populate(connection);
+            repair.populate(connection);
+        }
+        assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM run_point_period_repair WHERE original_created_at='2025-02-01' AND run_at='2025-01-01'", Integer.class));
+        assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM user_point WHERE post_id=105 AND created_at='2025-01-01'", Integer.class));
     }
 
     private void compareMemberMonthAfterCorrections(JdbcTemplate db) throws Exception {
