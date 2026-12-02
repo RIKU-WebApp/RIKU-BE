@@ -108,12 +108,22 @@ public class PostService {
         MultipartFile cover = request.getPostImage();
         var files = request.getAttachments();
         boolean hasNewCover = cover != null && !cover.isEmpty();
+        PostRepository.MediaVersion editVersion = null;
         if (hasNewCover || (files != null && !files.isEmpty())) {
             PostType expectedType;
             try { expectedType = PostType.valueOf(runType.toUpperCase(java.util.Locale.ROOT)); }
             catch (IllegalArgumentException invalid) { throw new PostException(BaseResponseStatus.INVALID_RUN_TYPE); }
-            if (!postRepository.existsByIdAndPostCreatorIdAndPostStatusAndPostType(postId, authMember.getId(), PostStatus.NOW, expectedType)) {
-                throw new PostException(BaseResponseStatus.UNAUTHORIZED_POST_ACCESS);
+            editVersion = postRepository.editableVersion(postId, authMember.getId(), PostStatus.NOW, expectedType)
+                    .orElseThrow(() -> new PostException(BaseResponseStatus.UNAUTHORIZED_POST_ACCESS));
+        }
+        if (request.isClearAttachments() && files != null && !files.isEmpty()) {
+            throw new PostException(BaseResponseStatus.INVALID_FIELD);
+        }
+        if (request.getPacers() != null) {
+            Set<Long> members = new HashSet<>();
+            for (var pacer : request.getPacers()) {
+                if (pacer == null || pacer.getPacerId() == null) throw new PostException(BaseResponseStatus.INVALID_FIELD);
+                if (!members.add(pacer.getPacerId())) throw new PostException(BaseResponseStatus.DUPLICATED_PACER);
             }
         }
         String uploadedCover = hasNewCover ? uploadImage(cover, "postImg") : null;
@@ -123,6 +133,11 @@ public class PostService {
         Post post = postRepository.findForUpdate(postId)
                 .orElseThrow(() -> new PostException(BaseResponseStatus.POST_NOT_FOUND));
 
+        if (editVersion != null && !java.util.Objects.equals(editVersion.getStamp(), post.getUpdatedAt())) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,
+                    "사진을 올리는 동안 게시물이 변경되었습니다. 새로 확인해주세요.");
+        }
+        if (cover != null || uploadedFiles != null) post.markMediaEdited();
         // 2. 게시글 작성자 검증
         validatePostCreator(authMember, post);
 
@@ -219,6 +234,7 @@ public class PostService {
         commentRepository.deleteByPost(post);
         pacerRepository.deleteByPost(post);
 
+        if (post.getPostImageUrl() != null) s3Uploader.deleteFileByUrl(post.getPostImageUrl());
         attachmentRepository.findByPost(post).forEach(a -> s3Uploader.deleteFileByUrl(a.getImageUrl()));
         attachmentRepository.deleteByPost(post);
 

@@ -16,7 +16,10 @@ import java.util.Optional;
 
 @Repository
 public interface PostRepository extends JpaRepository<Post, Long> {
-    boolean existsByIdAndPostCreatorIdAndPostStatusAndPostType(Long id, Long creator, PostStatus status, PostType type);
+    interface MediaVersion { Long getId(); LocalDateTime getStamp(); }
+
+    @Query("select p.id as id, p.updatedAt as stamp from Post p where p.id=:id and p.postCreator.id=:creator and p.postStatus=:status and p.postType=:type")
+    Optional<MediaVersion> editableVersion(Long id, Long creator, PostStatus status, PostType type);
 
     record SharePreview(String title, LocalDateTime date, String location, String postImageUrl) {}
 

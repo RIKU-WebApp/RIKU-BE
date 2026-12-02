@@ -33,10 +33,18 @@ public class S3Uploader {
 
     public void deleteFileByUrl(String url) {
         if (url == null) return;
-        URI stored = URI.create(url);
+        URI stored;
+        try { stored = URI.create(url); }
+        catch (IllegalArgumentException invalidLegacyUrl) { return; }
+        if (!"https".equalsIgnoreCase(stored.getScheme()) || stored.getHost() == null) return;
         var expected = client.utilities().getUrl(b -> b.bucket(bucket).key("key"));
         String pathPrefix = expected.getPath().substring(0, expected.getPath().length() - 3);
-        if (!expected.getHost().equalsIgnoreCase(stored.getHost()) || !stored.getPath().startsWith(pathPrefix)) return;
+        if ((bucket + ".s3.amazonaws.com").equalsIgnoreCase(stored.getHost())) {
+            pathPrefix = "/";
+        } else if (!expected.getHost().equalsIgnoreCase(stored.getHost())) {
+            return;
+        }
+        if (!stored.getPath().startsWith(pathPrefix)) return;
         String key = stored.getPath().substring(pathPrefix.length());
         if (key.startsWith(basePrefix.replaceAll("/+$", "") + "/")) registerCleanup(key, TransactionSynchronization.STATUS_COMMITTED);
     }

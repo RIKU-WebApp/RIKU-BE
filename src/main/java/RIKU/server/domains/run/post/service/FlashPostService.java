@@ -53,6 +53,8 @@ public class FlashPostService {
         // 1. validate(날짜 확인)
         validate(request);
 
+        if (request.isReplaceGroups()) request.plans();
+
         // 2. 게시글 작성자 조회
         User user = userRepository.findForUpdate(authMember.getId())
                 .orElseThrow(() -> new UserException(BaseResponseStatus.USER_NOT_FOUND));

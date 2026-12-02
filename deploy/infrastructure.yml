@@ -1,6 +1,10 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: RIKU artifact delivery and restricted GitHub OIDC deployment to an existing EC2 instance
 Parameters:
+  MediaBucket:
+    Type: String
+    Default: rikubucket
+    AllowedPattern: '[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]'
   ApplicationInstanceId:
     Type: AWS::EC2::Instance::Id
   GitHubRepository:
@@ -74,6 +78,19 @@ Resources:
               - Effect: Allow
                 Action: s3:GetObject
                 Resource: !Sub '${Artifacts.Arn}/releases/*'
+        - PolicyName: ManageRunImages
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [s3:PutObject, s3:DeleteObject]
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:s3:::${MediaBucket}/prod/postImg/*'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${MediaBucket}/prod/attachmentImg/*'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${MediaBucket}/prod/profileImg/*'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${MediaBucket}/dev/postImg/*'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${MediaBucket}/dev/attachmentImg/*'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${MediaBucket}/dev/profileImg/*'
   InstanceProfile:
     Type: AWS::IAM::InstanceProfile
     Properties:
