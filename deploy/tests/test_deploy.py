@@ -92,6 +92,11 @@ class DeployTest(unittest.TestCase):
         self.assertEqual(self.run_deploy().returncode, 6)
         self.assertEqual((self.root / "restarts").read_text().count("restart"), 1)
 
+    def test_earlier_attempt_of_same_run_cannot_replace_retry(self):
+        self.assertEqual(self.run_deploy(key=KEY.replace("/1-1/", "/1-2/")).returncode, 0)
+        self.assertEqual(self.run_deploy().returncode, 6)
+        self.assertEqual((self.root / "restarts").read_text().count("restart"), 1)
+
     def test_failed_download_does_not_restart(self):
         result = self.run_deploy("download_fail")
         self.assertNotEqual(result.returncode, 0)

@@ -29,10 +29,11 @@ install -d -m 750 -o root -g ubuntu /opt/riku /opt/riku/releases "$release_root"
 release_dir="$release_root/$release_id"
 [[ ! -e "$release_dir" ]] || { echo 'Release already exists; rerun the workflow with a new attempt' >&2; exit 5; }
 previous=$(readlink -f "$app_dir/app.jar")
-if [[ $previous =~ /[0-9a-f]{40}-([0-9]+)-[0-9]+/app\.jar$ ]]; then
+if [[ $previous =~ /[0-9a-f]{40}-([0-9]+)-([0-9]+)/app\.jar$ ]]; then
     previous_run=${BASH_REMATCH[1]}
+    previous_attempt=${BASH_REMATCH[2]}
     incoming=${release_id:41}
-    [[ ${incoming%-*} -ge $previous_run ]] || { echo 'Superseded release' >&2; exit 6; }
+    (( ${incoming%-*} > previous_run || (${incoming%-*} == previous_run && ${incoming#*-} > previous_attempt) )) || { echo 'Superseded release' >&2; exit 6; }
 fi
 mkdir "$release_dir"
 cleanup_failed() {
