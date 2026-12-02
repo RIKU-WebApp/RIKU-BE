@@ -18,19 +18,31 @@ EXECUTE patch;
 DEALLOCATE PREPARE patch;
 
 SET @missing = NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='users' AND column_name='ranking_excluded');
-SET @ddl=IF(@missing, 'ALTER TABLE users ADD COLUMN ranking_excluded BOOLEAN NOT NULL DEFAULT FALSE', 'SELECT 1');
+SET @ddl=IF(@missing, 'ALTER TABLE users ADD COLUMN ranking_excluded BOOLEAN NULL', 'SELECT 1');
 PREPARE patch FROM @ddl;
 EXECUTE patch;
 DEALLOCATE PREPARE patch;
 
-UPDATE users SET ranking_excluded=TRUE WHERE @missing AND user_id IN (10,29,6,79);
+SET @seeding = EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='users' AND column_name='ranking_excluded' AND is_nullable='YES');
+UPDATE users SET ranking_excluded=(user_id IN (10,29,6,79)) WHERE @seeding AND ranking_excluded IS NULL;
+SET @ddl=IF(@seeding, 'ALTER TABLE users MODIFY ranking_excluded BOOLEAN NOT NULL DEFAULT FALSE', 'SELECT 1');
+PREPARE patch FROM @ddl;
+EXECUTE patch;
+DEALLOCATE PREPARE patch;
+
 SET @missing = NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='users' AND column_name='ranking_tab_hidden');
-SET @ddl=IF(@missing, 'ALTER TABLE users ADD COLUMN ranking_tab_hidden BOOLEAN NOT NULL DEFAULT FALSE', 'SELECT 1');
+SET @ddl=IF(@missing, 'ALTER TABLE users ADD COLUMN ranking_tab_hidden BOOLEAN NULL', 'SELECT 1');
 PREPARE patch FROM @ddl;
 EXECUTE patch;
 DEALLOCATE PREPARE patch;
 
-UPDATE users SET ranking_tab_hidden=TRUE WHERE @missing AND user_id IN (231,331,412);
+SET @seeding = EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='users' AND column_name='ranking_tab_hidden' AND is_nullable='YES');
+UPDATE users SET ranking_tab_hidden=(user_id IN (231,331,412)) WHERE @seeding AND ranking_tab_hidden IS NULL;
+SET @ddl=IF(@seeding, 'ALTER TABLE users MODIFY ranking_tab_hidden BOOLEAN NOT NULL DEFAULT FALSE', 'SELECT 1');
+PREPARE patch FROM @ddl;
+EXECUTE patch;
+DEALLOCATE PREPARE patch;
+
 SET @missing = NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='password_inquiry' AND column_name='completed_at');
 SET @ddl=IF(@missing, 'ALTER TABLE password_inquiry ADD COLUMN completed_at DATETIME(6) NULL', 'SELECT 1');
 PREPARE patch FROM @ddl;

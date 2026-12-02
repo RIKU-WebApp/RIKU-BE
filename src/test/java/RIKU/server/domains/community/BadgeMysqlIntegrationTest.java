@@ -249,13 +249,19 @@ class BadgeMysqlIntegrationTest {
         db.execute("ALTER TABLE users ADD COLUMN phone VARCHAR(255)");
         new ResourceDatabasePopulator(new ClassPathResource("db/password-inquiry.sql")).execute(ds);
         new ResourceDatabasePopulator(new ClassPathResource("db/regular-run-records.sql")).execute(ds);
+        // Simulate a process stop between ADD COLUMN and the first policy backfill.
+        db.execute("ALTER TABLE users ADD COLUMN ranking_tab_hidden BOOLEAN NULL");
+        db.update("INSERT INTO users(user_id,status) VALUES(231,'ACTIVE')");
         var release = new ResourceDatabasePopulator(new ClassPathResource("db/release-integrity.sql"));
         assertThrows(org.springframework.jdbc.datasource.init.ScriptStatementFailedException.class, () -> release.execute(ds));
         db.execute("RENAME TABLE participant TO participant_badge_fixture");
         db.execute("CREATE TABLE participant LIKE participant_badge_fixture");
         db.update("INSERT INTO participant SELECT post_id,user_id,MIN(participant_group),MIN(participant_status) FROM participant_badge_fixture GROUP BY post_id,user_id");
         release.execute(ds);
+        assertEquals(true, db.queryForObject("SELECT ranking_tab_hidden FROM users WHERE user_id=231", Boolean.class));
+        db.update("UPDATE users SET ranking_tab_hidden=FALSE WHERE user_id=231");
         release.execute(ds);
+        assertEquals(false, db.queryForObject("SELECT ranking_tab_hidden FROM users WHERE user_id=231", Boolean.class));
         assertThrows(org.springframework.dao.DuplicateKeyException.class,
                 () -> db.update("INSERT INTO participant(post_id,user_id) VALUES(0,101)"));
         assertThrows(org.springframework.dao.DuplicateKeyException.class, () -> db.update("INSERT INTO pacer(post_id,user_id) VALUES(0,100)"));
