@@ -79,5 +79,7 @@ public class Post extends BaseEntity {
         this.showFullImage = showFullImage;
     }
 
+    public void markMediaEdited() { super.preUpdate(); }
+
     public void updatePostStatus(PostStatus status) { this.postStatus = status; }
 }

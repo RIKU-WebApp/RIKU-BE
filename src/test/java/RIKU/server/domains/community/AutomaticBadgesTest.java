@@ -18,12 +18,12 @@ class AutomaticBadgesTest {
     }
     @Test void podiumsKeepSeparatePeriodMedalsAndFreezeTheirOriginalPlaces() throws Exception {
         var db=new JdbcTemplate(new DriverManagerDataSource("jdbc:h2:mem:podium;MODE=MySQL;DB_CLOSE_DELAY=-1","sa",""));
-        db.execute("CREATE TABLE users(user_id bigint primary key,status varchar(20))");
+        db.execute("CREATE TABLE users(user_id bigint primary key,status varchar(20),ranking_excluded boolean default false)");
         db.execute("CREATE TABLE user_point(user_id bigint,point int,created_at timestamp)");
         db.execute("CREATE TABLE rank_honor_period(kind varchar(12),starts_on date,ends_before date,settled boolean,primary key(kind,starts_on))");
         db.execute("CREATE TABLE rank_honor(kind varchar(12),starts_on date,user_id bigint,place_no int,primary key(kind,starts_on,user_id))");
         for(int i=100;i<120;i++) {
-            db.update("INSERT INTO users VALUES (?,'ACTIVE')",i);
+            db.update("INSERT INTO users(user_id,status) VALUES (?,'ACTIVE')",i);
             db.update("INSERT INTO user_point VALUES (?,?,'2026-02-10 10:00:00')",i,i<102?4:1);
             db.update("INSERT INTO user_point VALUES (?,?,'2026-03-20 10:00:00')",i,i==100?1:2);
         }
@@ -83,10 +83,10 @@ class AutomaticBadgesTest {
     }
     @Test void monthlyRanksUseClosedKoreanMonthsPositiveScoresAndCompetitionTies() throws Exception {
         var db=new JdbcTemplate(new DriverManagerDataSource("jdbc:h2:mem:monthly_badge;MODE=MySQL;DB_CLOSE_DELAY=-1","sa",""));
-        db.execute("CREATE TABLE users(user_id bigint primary key,status varchar(20))");
+        db.execute("CREATE TABLE users(user_id bigint primary key,status varchar(20),ranking_excluded boolean default false)");
         db.execute("CREATE TABLE user_point(user_id bigint,point int,created_at timestamp)");
         for(int i=100;i<=120;i++) {
-            db.update("INSERT INTO users VALUES (?,'ACTIVE')",i);
+            db.update("INSERT INTO users(user_id,status) VALUES (?,'ACTIVE')",i);
             // 20 positive October scores; two at the top, followed by joint third place.
             db.update("INSERT INTO user_point VALUES (?,?,'2026-09-30 15:00:00')",i,i==120?0:i<=101?5:1);
             db.update("INSERT INTO user_point VALUES (?,1,'2026-10-31 15:00:00')",i);
@@ -103,9 +103,9 @@ class AutomaticBadgesTest {
     }
     @Test void repeatedOrOverlappingAwardsKeepFirstTimestampAndSkipInactiveAccounts() throws Exception {
         var db=new JdbcTemplate(new DriverManagerDataSource("jdbc:h2:mem:auto_badge;MODE=MySQL;DB_CLOSE_DELAY=-1","sa",""));
-        db.execute("CREATE TABLE users(user_id bigint primary key,status varchar(20))");
+        db.execute("CREATE TABLE users(user_id bigint primary key,status varchar(20),ranking_excluded boolean default false)");
         db.execute("CREATE TABLE automatic_badge_grant(user_id bigint,badge_code varchar(64),badge_name varchar(120),badge_rule varchar(500),badge_source varchar(16),granted_at timestamp default current_timestamp, primary key(user_id,badge_code))");
-        db.update("INSERT INTO users VALUES (1,'ACTIVE'),(2,'INACTIVE')");
+        db.update("INSERT INTO users(user_id,status) VALUES (1,'ACTIVE'),(2,'INACTIVE')");
         var engine=new AutomaticBadges(db,new ObjectMapper(),enabledStorage());
         var candidates=List.of(new AutomaticBadges.Grant(1,"visits_1"),new AutomaticBadges.Grant(2,"visits_1"));
         engine.persist(candidates);

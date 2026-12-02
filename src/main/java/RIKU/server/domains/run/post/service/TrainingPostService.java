@@ -61,7 +61,7 @@ public class TrainingPostService {
         validate(authMember, request);
 
         // 2. 게시글 작성자 조회
-        User user = userRepository.findById(authMember.getId())
+        User user = userRepository.findForUpdate(authMember.getId())
                 .orElseThrow(() -> new UserException(BaseResponseStatus.USER_NOT_FOUND));
 
         // 3. 중복 글 검사
@@ -94,11 +94,12 @@ public class TrainingPostService {
         List<Pacer> pacers = new ArrayList<>();
         for (CreatePacerRequest pacer : pacerRequests) {
             if (pacer.getPacerId() == null) {
-                throw new org.springframework.dao.InvalidDataAccessApiUsageException("The given id must not be null");
+                throw new PostException(BaseResponseStatus.INVALID_FIELD);
             }
             User pacerUser = members.get(pacer.getPacerId());
             if (pacerUser == null) throw new UserException(BaseResponseStatus.USER_NOT_FOUND);
-            if (!pacerUser.getIsPacer()) throw new UserException(BaseResponseStatus.UNAUTHORIZED_USER);
+            if (pacerUser.getStatus() != RIKU.server.global.entity.BaseStatus.ACTIVE) throw new UserException(BaseResponseStatus.INACTIVE_USER);
+            if (!Boolean.TRUE.equals(pacerUser.getIsPacer())) throw new UserException(BaseResponseStatus.UNAUTHORIZED_USER);
             pacers.add(pacer.toEntity(pacerUser, savedPost));
         }
         pacerRepository.saveAll(pacers);
@@ -141,13 +142,10 @@ public class TrainingPostService {
         // 3. 그룹별 참여자 조회
         List<Participant> participants = participantRepository.findWithUserByPost(post);
 
-        if (participants.stream().anyMatch(p -> p.getGroup() == null)) {
-            throw new ParticipantException(BaseResponseStatus.INVALID_PARTICIPANT_GROUP);
-        }
 
         Map<String, List<ReadParticipantListResponse>> groupedMap = participants.stream()
                 .collect(Collectors.groupingBy(
-                        Participant::getGroup,
+                        p -> java.util.Objects.toString(p.getGroup(), ""),
                         Collectors.collectingAndThen(
                                 Collectors.mapping(ReadParticipantListResponse::of, Collectors.toList()),
                                 list -> list.stream()

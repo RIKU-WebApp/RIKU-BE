@@ -90,7 +90,8 @@ class AdminSecurityTest {
         mvc.perform(patch(item).header("Authorization", memberToken).contentType("application/json").content(resolved))
                 .andExpect(status().isForbidden());
         mvc.perform(patch(item).header("Authorization", adminToken).contentType("application/json").content(resolved))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.result.status").value("COMPLETED"));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.result.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.result.studentId").doesNotExist()).andExpect(jsonPath("$.result.phone").doesNotExist());
         assertEquals("hash-b", member.getPassword());
         mvc.perform(get("/admin/feedback").header("Authorization", adminToken))
                 .andExpect(jsonPath("$.result.totalElements").value(0));
@@ -114,8 +115,63 @@ class AdminSecurityTest {
     @Test void roleDemotionTakesEffectImmediately() throws Exception {
         String token = tokens(admin).getAccessToken();
         admin.updateUserRole(UserRole.MEMBER);
-        mvc.perform(get("/admin").header("Authorization", token)).andExpect(status().isForbidden());
+        mvc.perform(get("/admin").header("Authorization", token)).andExpect(status().isUnauthorized());
     }
+    @Autowired org.springframework.jdbc.core.JdbcTemplate db;
+    @Autowired org.springframework.context.ApplicationContext context;
+
+    @Test void retentionRemovesOnlyCompletedInquiriesOlderThanThirtyDays() {
+        String insert = "INSERT INTO password_inquiry(student_id,name,major,status,created_at,completed_at) VALUES(?,?,?, ?,CURRENT_TIMESTAMP,?)";
+        var now = java.time.Instant.now();
+        db.update(insert, "old", "a", "a", "COMPLETED", java.sql.Timestamp.from(now.minus(31, java.time.temporal.ChronoUnit.DAYS)));
+        db.update(insert, "recent", "a", "a", "COMPLETED", java.sql.Timestamp.from(now.minus(29, java.time.temporal.ChronoUnit.DAYS)));
+        db.update(insert, "open", "a", "a", "REVIEWING", null);
+        ReflectionTestUtils.invokeMethod(context.getBean("passwordInquiryService"), "purgeCompleted");
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM password_inquiry WHERE student_id='old'", Integer.class));
+        assertEquals(2, db.queryForObject("SELECT COUNT(*) FROM password_inquiry WHERE student_id IN ('recent','open')", Integer.class));
+    }
+
+    @Test void accountBudgetSeparatesActionsAndMembers() {
+        var budget = new RIKU.server.domains.auth.service.PublicAccountBudget();
+        for (int i=0; i<15; i++) budget.check("lookup", "Member");
+        var limited = assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> budget.check("lookup", "member"));
+        assertEquals(429, limited.getStatusCode().value());
+        assertDoesNotThrow(() -> budget.check("lookup", "another"));
+        assertDoesNotThrow(() -> budget.check("recovery", "member"));
+    }
+
+    @Test void refreshRotationAndLogoutAreScopedToOneSession() {
+        var first = tokens(member);
+        var second = tokens(member);
+        var renewed = jwt.exchange(first.getRefreshToken(), false).getJwtInfo();
+        assertNotEquals(first.getRefreshToken(), renewed.getRefreshToken());
+        assertThrows(RIKU.server.global.exception.CustomJwtException.class, () -> jwt.exchange(first.getRefreshToken(), false));
+        assertNull(jwt.exchange(renewed.getRefreshToken(), true));
+        assertThrows(RIKU.server.global.exception.CustomJwtException.class, () -> jwt.exchange(renewed.getRefreshToken(), false));
+        assertNotNull(jwt.exchange(second.getRefreshToken(), false));
+    }
+
+    @Test void temporaryPasswordRequiresReplacementBeforeAccessAndExpires() throws Exception {
+        var encoder = new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder();
+        String password = "FirstPass7!";
+        member.issueTemporaryPassword(encoder.encode(password));
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var body = new java.util.HashMap<>(java.util.Map.of("studentId", member.getStudentId(), "password", password));
+        mvc.perform(post("/user/login").contentType("application/json").content(mapper.writeValueAsString(body)))
+                .andExpect(status().isPreconditionRequired()).andExpect(jsonPath("$.result.jwtInfo").doesNotExist());
+        body.put("newPassword", "Replacement8!");
+        mvc.perform(post("/user/login").contentType("application/json").content(mapper.writeValueAsString(body)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.result.jwtInfo.accessToken").isString());
+        assertNull(member.getTemporaryPasswordExpiresAt());
+        mvc.perform(post("/user/login").contentType("application/json").content(mapper.writeValueAsString(body)))
+                .andExpect(status().isUnauthorized());
+        member.issueTemporaryPassword(encoder.encode(password));
+        ReflectionTestUtils.setField(member, "temporaryPasswordExpiresAt", java.time.Instant.now().minusSeconds(1));
+        mvc.perform(post("/user/login").contentType("application/json").content(mapper.writeValueAsString(body)))
+                .andExpect(status().isUnauthorized());
+    }
+
     @Test void privateProfileRequiresAuthentication() throws Exception {
         mvc.perform(get("/user/profile/detail")).andExpect(status().isUnauthorized());
     }
@@ -141,6 +197,13 @@ class AdminSecurityTest {
                 .andExpect(jsonPath("$.isSuccess").value(true)).andExpect(jsonPath("$.result").doesNotExist());
         mvc.perform(put("/admin/renewals/2027-2/" + admin.getStudentId()).header("Authorization", authorization))
                 .andExpect(jsonPath("$.result").value("ADMIN"));
+        mvc.perform(delete(url).header("Authorization", authorization)).andExpect(status().isOk());
+        mvc.perform(delete(url).header("Authorization", authorization)).andExpect(status().isOk());
+        mvc.perform(get("/admin/renewals/2027-1").header("Authorization", authorization))
+                .andExpect(jsonPath("$.result").doesNotExist());
+        mvc.perform(get("/admin/renewals/2027-2").header("Authorization", authorization))
+                .andExpect(jsonPath("$.result[0]").value(admin.getStudentId()));
+        assertEquals(UserRole.MEMBER, member.getUserRole());
         member.updateStatus(RIKU.server.global.entity.BaseStatus.INACTIVE);
         mvc.perform(put("/admin/renewals/2027-2/" + member.getStudentId()).header("Authorization", authorization))
                 .andExpect(status().isConflict());

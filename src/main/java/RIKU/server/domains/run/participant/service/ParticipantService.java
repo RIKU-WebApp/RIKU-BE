@@ -40,6 +40,10 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class ParticipantService {
+    private static final java.security.SecureRandom RANDOM = new java.security.SecureRandom();
+    private final com.github.benmanes.caffeine.cache.Cache<String, Integer> attempts =
+            com.github.benmanes.caffeine.cache.Caffeine.newBuilder().maximumSize(50_000)
+                    .expireAfterWrite(java.time.Duration.ofMinutes(10)).build();
     private final RunWaitlist waitlist;
 
     private final ApplicationEventPublisher events;
@@ -76,9 +80,9 @@ public class ParticipantService {
         validatePostCreator(post, authMember);
 
         // 5. 날짜 검증
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(java.time.ZoneOffset.UTC);
         LocalDateTime openFrom = post.getDate().minusMinutes(10);
-        if (now.isBefore(openFrom)) {
+        if (now.isBefore(openFrom) || !now.isBefore(post.getDate().plusHours(4))) {
             throw new ParticipantException(BaseResponseStatus.INVALID_ATTENDANCE_TIME);
         }
 
@@ -130,6 +134,11 @@ public class ParticipantService {
     // 러닝 참여하기
     @Transactional
     public UpdateParticipantResponse joinRun(String runType, Long postId, String group, AuthMember authMember) {
+        return joinRun(runType, postId, group, authMember, null);
+    }
+
+    @Transactional
+    public UpdateParticipantResponse joinRun(String runType, Long postId, String group, AuthMember authMember, Boolean participating) {
         // 1. 게시글 조회
         Post post = postRepository.findForUpdate(postId)
                 .orElseThrow(() -> new PostException(BaseResponseStatus.POST_NOT_FOUND));
@@ -154,6 +163,15 @@ public class ParticipantService {
         // 6. 참여 여부 검증
         Participant existing = participantRepository.findByPostAndUser(post, user).orElse(null);
 
+        if (Boolean.FALSE.equals(participating) && existing == null) {
+            if (postType != PostType.REGULAR) waitlist.removeWaitingMember(postId, user.getId());
+            return UpdateParticipantResponse.message("참여가 취소되었습니다.");
+        }
+        if (Boolean.TRUE.equals(participating) && existing != null && (group == null || group.equals(existing.getGroup()))) {
+            return UpdateParticipantResponse.of(existing);
+        }
+        if (Boolean.FALSE.equals(participating)) group = null;
+
         // 7. 참여 정보 저장
         if (existing == null) {
             // 기존 참여자 아님 -> 참여하기
@@ -176,7 +194,13 @@ public class ParticipantService {
         } else {
             // 기존 참여자
             if (group == null || group.isBlank()) {
-                // 그룹이 없으면 참여 취소
+                if (existing.getParticipantStatus() == ParticipantStatus.ATTENDED) {
+                    throw new ParticipantException(BaseResponseStatus.ALREADY_ATTENDED);
+                }
+                if (postType == PostType.FLASH && post.getPostCreator().getId().equals(user.getId())) {
+                    throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,
+                            "번개런 작성자는 명단에 남아야 합니다.");
+                }
                 participantRepository.delete(existing);
                 if (postType != PostType.REGULAR) waitlist.fillVacancies(post);
                 return UpdateParticipantResponse.message("참여가 취소되었습니다.");
@@ -218,17 +242,22 @@ public class ParticipantService {
         // 4. PostStatus 검증
         validatePostIsOpen(post);
 
-        // A pacer who joined after the code was issued can check in with that code.
-        if (postType != PostType.REGULAR || !recruitmentRepository.existsById(postId)) {
-            validatePacer(postType, post, user);
-        }
+
 
         // 6. 출석 코드 조회 및 검증
         Optional<String> storedCode = getExistingAttendanceCode(post, postType);
         if (storedCode.isEmpty()) {
             throw new ParticipantException(BaseResponseStatus.ATTENDANCE_CODE_NOT_YET_CREATED);
         }
+        if (!LocalDateTime.now(java.time.ZoneOffset.UTC).isBefore(post.getDate().plusHours(4))) {
+            throw new ParticipantException(BaseResponseStatus.INVALID_ATTENDANCE_TIME);
+        }
+        String attemptKey = postId + "/" + user.getId();
+        if (attempts.asMap().getOrDefault(attemptKey, 0) >= 5) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.TOO_MANY_REQUESTS);
+        }
         if (!storedCode.get().equals(inputCode)) {
+            attempts.asMap().merge(attemptKey, 1, Integer::sum);
             throw new ParticipantException(BaseResponseStatus.INVALID_ATTENDANCE_CODE);
         }
 
@@ -245,6 +274,13 @@ public class ParticipantService {
         participant.attend();
 
         return UpdateParticipantResponse.of(participant);
+    }
+
+    @Transactional
+    public void closeWithAttendance(String runType, Long postId, AuthMember member,
+                                    List<ManualAttendParticipantRequest> changes) {
+        if (!changes.isEmpty()) manualAttendRun(runType, postId, member, changes);
+        closeRun(runType, postId, member);
     }
 
     // 출석 종료하기
@@ -264,6 +300,9 @@ public class ParticipantService {
         if (post.getPostStatus() == PostStatus.CLOSED) {
             throw new PostException(BaseResponseStatus.ALREADY_CLOSED_POST);
         }
+
+        validatePostIsOpen(post);
+        validateRunHasStarted(post);
 
         // 5. 출석 종료 처리
         post.updatePostStatus(PostStatus.CLOSED);
@@ -301,6 +340,9 @@ public class ParticipantService {
                 changedPoints.add(savePoint(post.getPostCreator(), 7, "번개런 생성", PointType.ADD_FLASH_CREATE, post));
             }
         }
+        var badgeMembers = participants.stream().map(row -> row.getUser().getId()).collect(Collectors.toSet());
+        badgeMembers.add(post.getPostCreator().getId());
+        events.publishEvent(new RIKU.server.domains.community.BadgeMembersChanged(badgeMembers));
         if (!changedPoints.isEmpty()) events.publishEvent(RankingChanged.points(changedPoints));
     }
 
@@ -327,6 +369,7 @@ public class ParticipantService {
             validatePostCreator(post, authMember);
         }
 
+        validateRunHasStarted(post);
         // 5. 출석 처리
         var byUser = loadParticipants(postId, requests);
         Set<Long> processed = new HashSet<>();
@@ -334,6 +377,7 @@ public class ParticipantService {
             // Repeated IDs retain sequential updates and lifecycle callbacks.
             if (!processed.add(request.getUserId())) participantRepository.flush();
             Participant participant = requiredParticipant(byUser, request.getUserId());
+            validatePreviousAttendance(participant, request);
 
             if (request.getIsAttend()) {
                 participant.updateParticipantStatus(ParticipantStatus.ATTENDED);
@@ -372,6 +416,7 @@ public class ParticipantService {
             // Flush a preceding deletion before an IDENTITY insert for the same (user, post).
             if (!processed.add(request.getUserId())) participantRepository.flush();
             Participant participant = requiredParticipant(byUser, request.getUserId());
+            validatePreviousAttendance(participant, request);
 
             boolean attend = Boolean.TRUE.equals(request.getIsAttend());
             boolean isCreator = participant.getUser().getId().equals(post.getPostCreator().getId());
@@ -380,24 +425,21 @@ public class ParticipantService {
                 if (participant.getParticipantStatus() != ParticipantStatus.ATTENDED) {
                     participant.updateParticipantStatus(ParticipantStatus.ATTENDED);
                 }
-                if(!pointsByUser.containsKey(request.getUserId())) {
-                    try {
+                if (!(isCreator && postType == PostType.FLASH) && !pointsByUser.containsKey(request.getUserId())) {
                         UserPoint awarded = switch (postType) {
                             case REGULAR -> savePoint(participant.getUser(), 10, "정규런 참여", PointType.ADD_REGULAR_JOIN, post);
                             case TRAINING -> savePoint(participant.getUser(), 8, "훈련 참여", PointType.ADD_TRAINING_JOIN, post);
                             case EVENT -> savePoint(participant.getUser(), 8, "행사 참여", PointType.ADD_EVENT_JOIN, post);
-                            case FLASH -> isCreator
-                                    ? savePoint(participant.getUser(), 7, "번개런 생성", PointType.ADD_FLASH_CREATE, post)
-                                    : savePoint(participant.getUser(), 5, "번개런 참여", PointType.ADD_FLASH_JOIN, post);
+                            case FLASH -> savePoint(participant.getUser(), 5, "번개런 참여", PointType.ADD_FLASH_JOIN, post);
                         };
                         changedPoints.add(awarded);
                         pointsByUser.put(request.getUserId(), List.of(awarded));
-                    } catch (org.springframework.dao.DataIntegrityViolationException ignore) {}
                 }
             } else {
                 if (participant.getParticipantStatus() != ParticipantStatus.ABSENT) {
                     participant.updateParticipantStatus(ParticipantStatus.ABSENT);
                 }
+                if (postType == PostType.FLASH && isCreator) continue;
                 List<UserPoint> removed = pointsByUser.remove(request.getUserId());
                 if (removed != null) {
                     // Managed entity removal, preserving per-row deletes and JPA callbacks.
@@ -407,10 +449,34 @@ public class ParticipantService {
             }
         }
 
+        if (postType == PostType.FLASH && !requests.isEmpty()) {
+            User creator = post.getPostCreator();
+            boolean earned = participantRepository.existsByPostAndParticipantStatusAndUserIdNot(
+                    post, ParticipantStatus.ATTENDED, creator.getId());
+            List<UserPoint> awarded = userPointRepository.findByPostIdAndUserIdIn(postId, List.of(creator.getId()));
+            if (earned && awarded.isEmpty()) {
+                changedPoints.add(savePoint(creator, 7, "번개런 생성", PointType.ADD_FLASH_CREATE, post));
+            } else if (!earned && !awarded.isEmpty()) {
+                userPointRepository.deleteAll(awarded);
+                changedPoints.addAll(awarded);
+            }
+        }
+        var badgeMembers = new HashSet<>(userIds);
+        badgeMembers.add(post.getPostCreator().getId());
+        events.publishEvent(new RIKU.server.domains.community.BadgeMembersChanged(badgeMembers));
         if (!changedPoints.isEmpty()) events.publishEvent(RankingChanged.points(changedPoints));
     }
 
+    private void validatePreviousAttendance(Participant participant, ManualAttendParticipantRequest request) {
+        if (request.getPreviouslyAttended() != null &&
+                request.getPreviouslyAttended() != (participant.getParticipantStatus() == ParticipantStatus.ATTENDED)) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,
+                    "다른 화면에서 출석을 변경했습니다. 명단을 새로 확인해주세요.");
+        }
+    }
+
     private Map<Long, List<Participant>> loadParticipants(Long postId, List<ManualAttendParticipantRequest> requests) {
+        if (requests == null || requests.stream().anyMatch(java.util.Objects::isNull)) throw new ParticipantException(BaseResponseStatus.INVALID_FIELD);
         if (requests.isEmpty()) return Map.of();
         List<Long> userIds = requests.stream().map(ManualAttendParticipantRequest::getUserId).distinct().toList();
         return participantRepository.findByPostIdAndUserIdIn(postId, userIds).stream()
@@ -459,7 +525,7 @@ public class ParticipantService {
     }
 
     private String generateAttendanceCode() {
-        return String.valueOf((int) (Math.random() * 900) + 100);
+        return String.valueOf(RANDOM.nextInt(900) + 100);
     }
 
     private void saveAttendanceCode(Post post, PostType postType, String code) {
@@ -488,6 +554,12 @@ public class ParticipantService {
     private UserPoint savePoint(User user, int point, String description, PointType pointType, Post post) {
         UserPoint userPoint = UserPoint.createWithPost(user, point, description, pointType, post);
         return userPointRepository.save(userPoint);
+    }
+
+    private void validateRunHasStarted(Post post) {
+        if (post.getDate().isAfter(LocalDateTime.now(java.time.ZoneOffset.UTC))) {
+            throw new ParticipantException(BaseResponseStatus.INVALID_ATTENDANCE_TIME);
+        }
     }
 
     private void validatePostIsOpen(Post post) {

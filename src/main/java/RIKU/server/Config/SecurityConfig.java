@@ -63,7 +63,7 @@ public class SecurityConfig {
                         .requestMatchers(EndpointRequest.to(HealthEndpoint.class)).permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/user/*/role").denyAll()
-                        .requestMatchers(HttpMethod.POST, "/user/login", "/user/signup", "/user/password-inquiries").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/user/login", "/user/reissue", "/user/logout", "/user/signup", "/user/password-inquiries").permitAll()
                         .requestMatchers(HttpMethod.GET, "/user/check-id").permitAll()
                         .requestMatchers(HttpMethod.GET, "/public/run-preview/*/*").permitAll()
                         .requestMatchers("/error", "/", "/swagger-ui/**", "/v3/api-docs/**", "/swagger-ui.html").permitAll()
@@ -77,7 +77,7 @@ public class SecurityConfig {
                         .authenticationEntryPoint((request, response, error) -> response.sendError(401))
                         .accessDeniedHandler((request, response, error) -> response.sendError(403)))
                 .headers(headers -> {
-                    headers.frameOptions(frameOptions -> frameOptions.disable());
+                    headers.frameOptions(frameOptions -> frameOptions.deny());
                 })
             .addFilterBefore(new JwtAuthenticationFilter(jwtTokenProvider), UsernamePasswordAuthenticationFilter.class);
         return http.build();
@@ -86,12 +86,9 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOriginPatterns(List.of(
-                "http://localhost:5173", "http://localhost:5174",
-                "https://localhost:5173", "https://localhost:5174",
-                "https://riku.run",
-                "https://*.riku.run"
-        ));
+        String origins = environment.getProperty("riku.cors.origins",
+                "http://localhost:5173,http://localhost:5174,https://localhost:5173,https://localhost:5174,https://riku.run");
+        configuration.setAllowedOrigins(java.util.Arrays.stream(origins.split(",")).map(String::trim).toList());
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "HEAD"));
         configuration.addAllowedHeader("*");
         configuration.setExposedHeaders(List.of("Location","Authorization","ETag"));

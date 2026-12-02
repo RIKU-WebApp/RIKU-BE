@@ -51,7 +51,7 @@ public class RecruitmentService {
     public Long create(AuthMember actor, RecruitmentRequest request) {
         if (!request.date().isAfter(LocalDateTime.now(ZoneOffset.UTC)))
             throw new ResponseStatusException(BAD_REQUEST, "시작 시간은 현재 이후여야 합니다.");
-        User creator=users.findById(actor.getId()).orElseThrow();
+        User creator=users.findForUpdate(actor.getId()).orElseThrow();
         if (!actor.isAdmin() && !(creator.getUserRole()==UserRole.MEMBER && Boolean.TRUE.equals(creator.getIsPacer())))
             throw new ResponseStatusException(FORBIDDEN, "운영진 또는 페이서만 정규런을 만들 수 있습니다.");
         if (request.groups().stream().map(RecruitmentRequest.Group::name).distinct().count()!=request.groups().size())
@@ -74,6 +74,46 @@ public class RecruitmentService {
         return summary(postId, actor, recruitment.findOneByPostId(postId));
     }
 
+    public record WaitingPage(List<Entry> waiting, Long next) {}
+    public record Overview(boolean configured, Integer capacity, List<RunRecruitment.GroupPlan> groups,
+                           List<GroupOccupancy> used, List<GroupOccupancy> queued, Entry mine, WaitingPage queue) {}
+
+    public Overview overview(Long postId, AuthMember actor) {
+        Post post = activePost(postId, false);
+        var config = recruitment.findOneByPostId(postId);
+        if (config.isEmpty()) return new Overview(false, null, List.of(), List.of(), List.of(), null, new WaitingPage(List.of(), null));
+        var mine = enrollments.findByPostIdAndUserId(postId, actor.getId()).map(e -> {
+            boolean waiting = e.getState() == WAITLISTED;
+            int rank = waiting ? Math.toIntExact(enrollments.waitingThrough(postId, e.getId())) : 0;
+            String attendance = waiting ? "WAITLISTED" : participants.findByPostAndUser(post, e.getUser())
+                    .map(p -> p.getParticipantStatus().name()).orElse("PENDING");
+            return rosterEntry(e, rank, attendance);
+        }).orElse(null);
+        var run = config.get();
+        return new Overview(true, run.getCapacity(), List.copyOf(run.getGroups()),
+                enrollments.countOccupiedGroups(postId, CONFIRMED.name()), enrollments.countOccupiedGroups(postId, WAITLISTED.name()),
+                mine, waitingPage(postId, null));
+    }
+
+    public WaitingPage readWaiting(Long postId, long after) {
+        activePost(postId, false);
+        return waitingPage(postId, after);
+    }
+
+    private WaitingPage waitingPage(Long postId, Long after) {
+        int limit = 50;
+        var rows = enrollments.nextEntries(postId, WAITLISTED, after, org.springframework.data.domain.PageRequest.of(0, limit + 1));
+        int rank = after == null ? 0 : Math.toIntExact(enrollments.waitingThrough(postId, after));
+        List<Entry> waiting = new ArrayList<>();
+        for (var row : rows.subList(0, Math.min(rows.size(), limit))) waiting.add(rosterEntry(row, ++rank, "WAITLISTED"));
+        return new WaitingPage(waiting, rows.size() > limit ? rows.get(limit - 1).getId() : null);
+    }
+
+    private Entry rosterEntry(RunEnrollment row, int rank, String attendance) {
+        return new Entry(row.getUser().getId(), row.getUser().getName(), row.getRole().name(), row.getState().name(),
+                row.getGroup(), rank, attendance);
+    }
+
     private Summary summary(Long postId, AuthMember actor, Optional<RunRecruitment> config) {
         if(config.isEmpty()) return new Summary(false,null,List.of(),List.of(),List.of(),null);
         var attendees=participants.findAttendanceRows(postId);
@@ -94,7 +134,19 @@ public class RecruitmentService {
     }
 
     @Transactional
-    public Summary join(Long postId,AuthMember actor,RunEnrollment.Role role,String group) {
+    public Summary join(Long postId, AuthMember actor, RunEnrollment.Role role, String group) {
+        enroll(postId, actor, role, group);
+        return read(postId, actor);
+    }
+
+    @Transactional
+    public Summary cancel(Long postId, AuthMember actor) {
+        withdraw(postId, actor);
+        return read(postId, actor);
+    }
+
+    @Transactional
+    public void enroll(Long postId,AuthMember actor,RunEnrollment.Role role,String group) {
         Post post=activePost(postId,true); writable(post);
         var config=recruitment.findById(postId).orElseThrow(()->new ResponseStatusException(CONFLICT,"모집 설정이 없는 기존 런입니다."));
         plan(config,group);
@@ -108,7 +160,7 @@ public class RecruitmentService {
             var participant=participants.findByPostAndUser(post,user);
             if(participant.isPresent() && participant.get().getParticipantStatus()==ParticipantStatus.ATTENDED)
                 throw new ResponseStatusException(CONFLICT,"출석 후에는 그룹을 변경할 수 없습니다.");
-            if (group.equals(e.getGroup())) return summary(postId, actor, Optional.of(config));
+            if (group.equals(e.getGroup())) return;
             if (e.getState() == WAITLISTED)
                 throw new ResponseStatusException(CONFLICT, "대기 취소 후 새 그룹에 신청해주세요.");
             if (!seats(config).groupAvailable(group))
@@ -119,18 +171,18 @@ public class RecruitmentService {
                 pacers.deleteByUserAndPost(user,post); pacers.flush(); addPacer(post,e,config);
             }
             promote(post, config);
-            return summary(postId, actor, Optional.of(config));
+            return;
         }
         var entry=enrollments.save(new RunEnrollment(postId,user,role,group,seats(config).available(group) ? CONFIRMED : WAITLISTED));
         if(entry.getState()==CONFIRMED) addParticipant(post,entry,config);
-        return summary(postId, actor, Optional.of(config));
+        return;
     }
 
     @Transactional
-    public Summary cancel(Long postId,AuthMember actor) {
+    public void withdraw(Long postId,AuthMember actor) {
         Post post=activePost(postId,true); writable(post);
         var entry=enrollments.findByPostIdAndUserId(postId,actor.getId());
-        if(entry.isEmpty()) return summary(postId, actor, recruitment.findById(postId));
+        if(entry.isEmpty()) return;
         var e=entry.get();
         var participant=participants.findByPostAndUser(post,e.getUser());
         if(participant.isPresent() && participant.get().getParticipantStatus()==ParticipantStatus.ATTENDED)
@@ -139,7 +191,7 @@ public class RecruitmentService {
         if(e.getRole()==RunEnrollment.Role.PACER) pacers.deleteByUserAndPost(e.getUser(),post);
         enrollments.delete(e); enrollments.flush();
         if (e.getState() == CONFIRMED) promote(post, recruitment.findById(postId).orElseThrow());
-        return summary(postId, actor, recruitment.findById(postId));
+        return;
     }
 
     // PostService holds the post write lock for the whole edit transaction.

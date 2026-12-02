@@ -23,6 +23,22 @@ import org.springframework.web.bind.annotation.*;
 @Tag(name = "Auth", description = "인가 인증 관련 API")
 public class AuthController {
     private final AuthService authService;
+    private final RIKU.server.domains.auth.service.PublicAccountBudget budget;
+    private final RIKU.server.security.JwtTokenProvider tokens;
+
+    public record RefreshRequest(@jakarta.validation.constraints.NotBlank String refreshToken) {}
+
+    @PostMapping("/reissue")
+    public BaseResponse<LoginUserResponse> reissue(@jakarta.validation.Valid @RequestBody RefreshRequest request) {
+        return new BaseResponse<>(tokens.exchange(request.refreshToken(), false));
+    }
+
+    @PostMapping("/logout")
+    public BaseResponse<Boolean> logout(@jakarta.validation.Valid @RequestBody RefreshRequest request) {
+        tokens.exchange(request.refreshToken(), true);
+        return new BaseResponse<>(true);
+    }
+
 
     @Operation(summary = "로그인", description = """
             
@@ -33,6 +49,7 @@ public class AuthController {
     public BaseResponse<LoginUserResponse> login(@Validated @RequestBody LoginUserRequest request, BindingResult bindingResult) {
         if(bindingResult.hasFieldErrors()) throw new FieldValidationException(bindingResult);
 
+        budget.check("login", request.getStudentId());
         LoginUserResponse response = authService.login(request);
 
         return new BaseResponse<>(response);
@@ -45,6 +62,7 @@ public class AuthController {
             """)
     @GetMapping("/check-id")
     public BaseResponse<Boolean> checkStudentIdDuplicate(@RequestParam String studentId) {
+        budget.check("lookup", studentId);
         boolean isDuplicate = authService.checkStudentIdDuplicate(studentId);
         return new BaseResponse<>(isDuplicate);
     }

@@ -46,7 +46,7 @@ public interface UserPointRepository extends JpaRepository<UserPoint, Long> {
     @Query("SELECT up.createdAt FROM UserPoint  up " +
             "WHERE up.user = :user " +
             "AND up.pointType = :pointType " +
-            "AND up.createdAt BETWEEN :start AND :end")
+            "AND up.createdAt >= :start AND up.createdAt < :end ORDER BY up.createdAt")
     List<LocalDateTime> findAttendanceDatesInMonth(@Param("user") User user,
                                                    @Param("pointType") PointType pointType,
                                                    @Param("start") LocalDateTime start,

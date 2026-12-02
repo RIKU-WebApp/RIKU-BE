@@ -1,6 +1,10 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: RIKU artifact delivery and restricted GitHub OIDC deployment to an existing EC2 instance
 Parameters:
+  MediaBucket:
+    Type: String
+    Default: rikubucket
+    AllowedPattern: '[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]'
   ApplicationInstanceId:
     Type: AWS::EC2::Instance::Id
   GitHubRepository:
@@ -74,6 +78,19 @@ Resources:
               - Effect: Allow
                 Action: s3:GetObject
                 Resource: !Sub '${Artifacts.Arn}/releases/*'
+        - PolicyName: ManageRunImages
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [s3:PutObject, s3:DeleteObject]
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:s3:::${MediaBucket}/prod/postImg/*'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${MediaBucket}/prod/attachmentImg/*'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${MediaBucket}/prod/profileImg/*'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${MediaBucket}/dev/postImg/*'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${MediaBucket}/dev/attachmentImg/*'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${MediaBucket}/dev/profileImg/*'
   InstanceProfile:
     Type: AWS::IAM::InstanceProfile
     Properties:
@@ -82,10 +99,14 @@ Resources:
     Type: AWS::SSM::Document
     Properties:
       DocumentType: Command
+      UpdateMethod: NewVersion
       Content:
         schemaVersion: '2.2'
         description: Deploy a checksummed production JAR using the installed root-owned script
         parameters:
+          ScriptSha256:
+            type: String
+            allowedPattern: '^[0-9a-f]{64}$'
           ArtifactKey:
             type: String
             allowedPattern: '^releases/prod/[0-9a-f]{40}/[0-9]+-[0-9]+/app\.jar$'
@@ -98,15 +119,20 @@ Resources:
             inputs:
               timeoutSeconds: '900'
               runCommand:
+                - "echo '{{ ScriptSha256 }}  /usr/local/sbin/riku-deploy' | sha256sum --check --status || exit 7"
                 - "/usr/local/sbin/riku-deploy prod '{{ ArtifactKey }}' '{{ Sha256 }}'"
   DevelopmentDocument:
     Type: AWS::SSM::Document
     Properties:
       DocumentType: Command
+      UpdateMethod: NewVersion
       Content:
         schemaVersion: '2.2'
         description: Deploy a checksummed development JAR using the installed root-owned script
         parameters:
+          ScriptSha256:
+            type: String
+            allowedPattern: '^[0-9a-f]{64}$'
           ArtifactKey:
             type: String
             allowedPattern: '^releases/dev/[0-9a-f]{40}/[0-9]+-[0-9]+/app\.jar$'
@@ -119,6 +145,7 @@ Resources:
             inputs:
               timeoutSeconds: '900'
               runCommand:
+                - "echo '{{ ScriptSha256 }}  /usr/local/sbin/riku-deploy' | sha256sum --check --status || exit 7"
                 - "/usr/local/sbin/riku-deploy dev '{{ ArtifactKey }}' '{{ Sha256 }}'"
   ProductionRole:
     Type: AWS::IAM::Role

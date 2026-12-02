@@ -24,6 +24,8 @@ sudo install -d -o root -g root -m 700 /etc/RIKU
 ```
 
 6. 기존 서비스가 `ubuntu`로 `/home/ubuntu/apps/{prod,dev}/app.jar`를 실행하는지 확인한다. `/etc/RIKU/{prod,dev}.env`는 root:root 600을 유지한다. `TimeoutStopSec`은 Spring의 graceful shutdown 30초보다 길게 둔다(기존 90초 유지 가능). management port `9090`, `9091`은 loopback에만 바인딩하며 nginx나 보안 그룹에서 공개하지 않는다.
+   같은 호스트의 nginx에서 X-Forwarded-For에 실제 접속 주소를 추가하거나 해당 주소로 덮어쓴다. Tomcat은 루프백에서 들어온 요청만 프록시로 신뢰한다.
+
 7. 두 GitHub Environment에 아래 Variables를 각각 등록한다.
 
 | Variable | 값 |
@@ -41,14 +43,14 @@ sudo install -d -o root -g root -m 700 /etc/RIKU
 - 배포 잠금은 GitHub 환경별 concurrency와 서버의 `flock` 두 곳에서 적용한다. 실행 중인 배포를 새로운 실행이 취소하지 않는다.
 - 다운로드·체크섬 실패는 현재 JAR를 바꾸거나 서비스를 재시작하지 않는다. S3의 `commit/run-attempt` 키는 conditional put으로 덮어쓰기를 막는다.
 - JAR 포인터를 원자적으로 교체한 뒤 재시작하고 `/actuator/health/readiness`를 검사한다. 이 그룹에는 앱의 readiness와 **DB 연결**이 들어간다. DB 장애도 배포 실패다. S3 접근/비즈니스 기능까지 검증하는 종합 smoke test는 아니다.
-- 재시작이나 readiness 실패는 이전 JAR로 복구하고 재기동을 확인한다. 복구 성공 여부와 무관하게 원래 배포는 실패로 끝난다. 복구 실패는 `ROLLBACK FAILED`를 남긴다. 최초 이전 JAR는 별도 legacy 파일로 보존하며, actuator가 없는 legacy에 한해서 이전에 확인한 `/v3/api-docs` 응답으로 복구를 확인한다.
+- 재시작이나 readiness 실패는 이전 JAR로 복구하고 재기동을 확인한다. 복구 성공 여부와 무관하게 원래 배포는 실패로 끝난다. 복구 실패는 `ROLLBACK FAILED`를 남긴다. 최초 이전 JAR는 별도 legacy 파일로 보존하며, 교체 전과 복구 후 모두 DB를 포함하는 readiness 응답을 확인한다.
 - SSM 전달 제한은 120초, 실행 제한은 900초이다. CI는 최종 성공을 확인할 때까지 기다린다. runner의 타임아웃/취소는 서버 성공을 의미하지 않으므로 출력된 Command ID를 SSM에서 확인한다. SSH 접속을 끊거나 workflow를 취소하여 rollback을 대신하지 않는다.
 - 서버에는 최근 5개 release 디렉터리와 직전 정상 JAR를 보존한다. 최초 legacy JAR도 보존한다. S3는 30일, 비현재 버전은 7일 후 만료된다. 서버 정리는 지정 release 디렉터리의 `app.jar`와 빈 디렉터리만 삭제하며, 현재/직전 JAR는 제외한다.
-- 단일 JVM 재시작 구간에 짧은 서비스 중단이 있을 수 있다. 무중단 배포 구성은 아니다. DB 스키마 변경은 이 파이프라인에 포함하지 않는다. 향후 migration을 추가할 때는 이전 JAR와 호환되는 expand/contract 및 별도 복구 절차가 필요하다. 특히 기존 dev의 `ddl-auto:update`는 되돌릴 수 없는 변경을 만들 수 있으므로 스키마 변경 커밋에 JAR rollback만 의존하지 않는다.
+- 단일 JVM 재시작 구간에 짧은 서비스 중단이 있을 수 있다. 무중단 배포 구성은 아니다. prodDB 시작 시 기존 버전과 호환되는 SQL을 적용한다. JAR를 복구해도 적용된 DDL은 유지된다. 유일키 충돌 여부는 deploy/sql/release-integrity-preflight.mysql.sql로 먼저 확인한다.
 
 ## 권한 범위와 검증
 
-CloudFormation은 비공개 암호화 artifact 버킷, EC2용 SSM/읽기 권한, 환경별 GitHub 역할, 고정 명령의 SSM 문서 두 개를 만든다. GitHub 역할은 해당 환경 prefix의 `PutObject`와 지정 문서/앱 EC2의 `SendCommand`, 결과 조회만 갖는다. 일반 `AWS-RunShellScript`, IAM 변경, DB EC2, S3 삭제 권한은 없다. SSM 문서 버전 1을 고정하므로 문서를 갱신할 때는 새 이름/버전 및 워크플로를 함께 검토한다. 앱 EC2의 instance profile 권한은 인스턴스 내부 프로세스에서도 접근 가능하다는 점을 고려한다.
+CloudFormation은 비공개 암호화 artifact 버킷, EC2용 SSM/읽기 권한, 환경별 GitHub 역할, 고정 명령의 SSM 문서 두 개를 만든다. GitHub 역할은 해당 환경 prefix의 `PutObject`와 지정 문서/앱 EC2의 `SendCommand`, 결과 조회만 갖는다. 일반 `AWS-RunShellScript`, IAM 변경, DB EC2, S3 삭제 권한은 없다. 워크플로는 SSM 기본 버전에 JAR와 배포 스크립트의 SHA-256을 보낸다. 기존 스택은 변경 세트로 두 문서와 EC2 역할의 미디어 경로 권한을 갱신한 뒤 기본 버전에서 ScriptSha256 입력을 확인한다. EC2에는 동일 커밋의 deploy.sh를 root 소유로 설치하고 다음 배포 전에 해시를 대조한다. 앱 EC2의 instance profile 권한은 인스턴스 내부 프로세스에서도 접근 가능하다는 점을 고려한다.
 
 ```bash
 bash ./gradlew --no-daemon test bootJar

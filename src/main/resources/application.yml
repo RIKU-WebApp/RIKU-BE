@@ -6,6 +6,13 @@ spring:
       "prod": "prodDB, prodS3, prodSecret"
 ---
 
+server:
+  forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      remote-ip-header: X-Forwarded-For
+      internal-proxies: '127\.0\.0\.1|::1|0:0:0:0:0:0:0:1'
+
 spring:
   servlet:
     multipart:
@@ -29,4 +36,4 @@ riku:
       enabled: ${RIKU_BADGES_AUTO_GRANT_ENABLED:false}
       delay-ms: ${RIKU_BADGES_AUTO_GRANT_DELAY_MS:300000}
 season:
-  start-date: 2026-03-02   # KST 기준
+  start-date: ${SEASON_START_DATE:2026-08-31}   # KST 기준

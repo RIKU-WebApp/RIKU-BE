@@ -13,4 +13,6 @@ public class ManualAttendParticipantRequest {
 
     @NotNull
     private Boolean isAttend;
+
+    private Boolean previouslyAttended;
 }

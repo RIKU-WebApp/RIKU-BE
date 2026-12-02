@@ -24,14 +24,16 @@ public class BaseEntity {
 
     @PrePersist
     public void prePersist() {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(java.time.ZoneOffset.UTC);
         status = BaseStatus.ACTIVE;
-        createdAt = now;
+        createdAt = creationTime(now);
         updatedAt = now;
     }
+    protected LocalDateTime creationTime(LocalDateTime now) { return now; }
+
     @PreUpdate
     public void preUpdate() {
-        updatedAt = LocalDateTime.now();
+        updatedAt = LocalDateTime.now(java.time.ZoneOffset.UTC);
     }
 
     public void updateStatus(BaseStatus status) { this.status = status; }

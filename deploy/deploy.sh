@@ -16,23 +16,33 @@ export AWS_REGION
 app_dir="/home/ubuntu/apps/$environment"
 release_root="/opt/riku/releases/$environment"
 service="riku-$environment.service"
-port=9090 app_port=8080
-[[ $environment == prod ]] || { port=9091; app_port=8081; }
+port=9090
+[[ $environment == prod ]] || { port=9091; }
 health_url="http://127.0.0.1:$port/actuator/health/readiness"
-legacy_url="http://127.0.0.1:$app_port/v3/api-docs"
 exec 9>"/run/lock/riku-$environment-deploy.lock"
 flock -n 9 || { echo 'Another deployment is running' >&2; exit 3; }
 [[ -f "$app_dir/app.jar" ]] || { echo 'Bootstrap an existing release before automated deployment' >&2; exit 4; }
 systemctl is-active --quiet "$service"
-previous_probe=$health_url
-curl --fail --silent --max-time 5 "$health_url" >/dev/null || {
-    curl --fail --silent --max-time 5 "$legacy_url" >/dev/null
-    previous_probe=$legacy_url
-}
+# Capture a known working release only when its database-aware probe succeeds.
+curl --fail --silent --max-time 5 "$health_url" >/dev/null
 install -d -m 750 -o root -g ubuntu /opt/riku /opt/riku/releases "$release_root"
 release_dir="$release_root/$release_id"
 [[ ! -e "$release_dir" ]] || { echo 'Release already exists; rerun the workflow with a new attempt' >&2; exit 5; }
+previous=$(readlink -f "$app_dir/app.jar")
+if [[ $previous =~ /[0-9a-f]{40}-([0-9]+)-([0-9]+)/app\.jar$ ]]; then
+    previous_run=${BASH_REMATCH[1]}
+    previous_attempt=${BASH_REMATCH[2]}
+    incoming=${release_id:41}
+    (( ${incoming%-*} > previous_run || (${incoming%-*} == previous_run && ${incoming#*-} > previous_attempt) )) || { echo 'Superseded release' >&2; exit 6; }
+fi
 mkdir "$release_dir"
+cleanup_failed() {
+    if [[ $(readlink -f "$app_dir/app.jar") != "$release_dir/app.jar" ]]; then
+        rm -f -- "$release_dir/app.jar"
+        rmdir -- "$release_dir"
+    fi
+}
+trap 'result=$?; if (( result != 0 )); then cleanup_failed; fi; exit "$result"' EXIT
 chown root:ubuntu "$release_dir"
 chmod 750 "$release_dir"
 timeout 120 aws s3 cp "s3://$ARTIFACT_BUCKET/$artifact_key" "$release_dir/app.jar" \
@@ -67,12 +77,13 @@ rollback() {
     trap - EXIT INT TERM
     if (( code != 0 )) && [[ $switched == true ]]; then
         echo 'Deployment failed; restoring previous JAR' >&2
-        if switch_to "$previous" && systemctl restart "$service" && wait_ready "$previous_probe"; then
+        if switch_to "$previous" && systemctl restart "$service" && wait_ready "$health_url"; then
             echo 'Previous release restored' >&2
         else
             echo 'ROLLBACK FAILED: operator intervention required' >&2
         fi
     fi
+    if (( code != 0 )); then cleanup_failed; fi
     exit "$code"
 }
 trap rollback EXIT

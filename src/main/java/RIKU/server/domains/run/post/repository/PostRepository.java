@@ -16,6 +16,12 @@ import java.util.Optional;
 
 @Repository
 public interface PostRepository extends JpaRepository<Post, Long> {
+    interface MediaVersion { Long getId(); LocalDateTime getStamp(); }
+
+    @Query("select p.id as id, p.updatedAt as stamp from Post p where p.id=:id and p.postCreator.id=:creator and p.postStatus=:status and p.postType=:type")
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    Optional<MediaVersion> editableVersion(Long id, Long creator, PostStatus status, PostType type);
+
     record SharePreview(String title, LocalDateTime date, String location, String postImageUrl) {}
 
     Optional<SharePreview> findSharePreviewByIdAndPostTypeAndStatusAndPostStatusNot(
@@ -52,7 +58,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
                                          @Param("end") LocalDateTime end);
 
     // 러닝 유형별 가장 가까운 날짜의 게시글 1개 조회
-    Optional<Post> findTopByStatusAndPostTypeAndPostStatusOrderByDateAsc(BaseStatus status, PostType postType, PostStatus postStatus);
+    Optional<Post> findTopByStatusAndPostTypeAndPostStatusAndDateGreaterThanEqualOrderByDateAscIdAsc(BaseStatus status, PostType postType, PostStatus postStatus, LocalDateTime now);
 
     // 같은 제목, 같은 작성자, 같은 날짜가 존재하는 게시글 조회
     Optional<Post> findByPostCreatorIdAndTitleAndDate(Long creatorId, String title, LocalDateTime date);

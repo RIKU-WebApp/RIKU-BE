@@ -28,6 +28,10 @@ public class ReadCommentsResponse {
     private List<ReadCommentsResponse> replies; // 대댓글 리스트
 
     public static ReadCommentsResponse of(Comment comment, List<ReadCommentsResponse> replies) {
+        if (comment.getStatus() != BaseStatus.ACTIVE) {
+            return ReadCommentsResponse.builder().commentId(comment.getId()).commentStatus(comment.getStatus())
+                    .content("삭제된 댓글입니다.").replies(replies).build();
+        }
         return ReadCommentsResponse.builder()
                 .commentId(comment.getId())
                 .userId(comment.getUser().getId())

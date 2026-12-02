@@ -32,12 +32,23 @@ public class SemesterRenewalService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "비활성 회원은 연장을 확정할 수 없습니다.");
         }
         if (!renewals.existsByTermAndMember_Id(term, member.getId())) {
+            RIKU.server.domains.admin.service.MemberAdministrationAudit.record(admin.getId(), member.getId(), "renewal_confirm", term);
             renewals.save(new SemesterRenewal(term, member, admin.getId()));
             if (member.getUserRole() == UserRole.NEW_MEMBER) {
                 member.updateUserRole(UserRole.MEMBER);
             }
         }
         return member.getUserRole();
+    }
+
+    @Transactional
+    public void revoke(AuthMember admin, String term, String studentId) {
+        validate(admin, term);
+        var member = users.findForRenewal(studentId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (renewals.deleteByTermAndMember_Id(term, member.getId()) > 0) {
+            RIKU.server.domains.admin.service.MemberAdministrationAudit.record(admin.getId(), member.getId(), "renewal_revoke", term);
+        }
     }
 
     private void validate(AuthMember admin, String term) {

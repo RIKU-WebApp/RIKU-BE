@@ -144,7 +144,7 @@ class FollowupQueryTest {
             admin.updateUsers(actor, members.stream().map(u -> update(u.getStudentId(), "INACTIVE", true)).toList());
         }
         em.flush();
-        counts(pacerOnly ? "authorize_20" : "members_20", stats, 21, 20);
+        counts(pacerOnly ? "authorize_20" : "members_20", stats, pacerOnly ? 21 : 22, 20);
         assertEquals(pacerOnly ? 0 : 1, events.stream(RankingChanged.class).count());
         em.clear();
         for (User member : members) {
@@ -177,7 +177,7 @@ class FollowupQueryTest {
         if (pacerOnly) admin.authorizePacer(actor, List.of(authorize(id, true), authorize(id, false)));
         else admin.updateUsers(actor, List.of(update(id, "INACTIVE", true), update(id, "NEW_MEMBER", false)));
         em.flush();
-        counts("duplicate_" + pacerOnly, stats, 4, 2);
+        counts("duplicate_" + pacerOnly, stats, pacerOnly ? 4 : 5, 2);
         assertEquals(pacerOnly ? 0 : 1, events.stream(RankingChanged.class).count());
         em.clear();
         var saved = em.find(User.class, member.getId());
@@ -200,7 +200,7 @@ class FollowupQueryTest {
         var invalid = update(user().getStudentId(), "invalid-role", false);
         var missing = update("missing", null, true);
         commitFixture();
-        assertThrows(IllegalArgumentException.class, () -> admin.updateUsers(actor, List.of(valid, invalid, missing)));
+        assertEquals(BaseResponseStatus.INVALID_USER_ROLE, assertThrows(UserException.class, () -> admin.updateUsers(actor, List.of(valid, invalid, missing))).getStatus());
         assertEquals(BaseResponseStatus.USER_NOT_FOUND,
                 assertThrows(UserException.class, () -> admin.updateUsers(actor, List.of(valid, missing, invalid))).getStatus());
         var saved = em.find(User.class, member.getId());
@@ -270,10 +270,7 @@ class FollowupQueryTest {
         var member = user();
         pacer(post, member);
         participant(post, member);
-        participant(post, member);
-        start();
-        assertThrows(IncorrectResultSizeDataAccessException.class,
-                () -> attendance.createAttendanceCode("regular", post.getId(), actor));
+        assertThrows(org.hibernate.exception.ConstraintViolationException.class, () -> participant(post, member));
     }
 
     public static class LockObserver implements StatementInspector {
@@ -334,7 +331,7 @@ class FollowupQueryTest {
         post(owner, PostType.FLASH, firstUtc.plusMinutes(30));
         post(owner, PostType.TRAINING, firstUtc.plusDays(1));
         post(owner, PostType.EVENT, nextMonthUtc.minusSeconds(1));
-        post(owner, PostType.REGULAR, nextMonthUtc.minusNanos(500_000_000)); // outside the existing 23:59:59 cutoff
+        post(owner, PostType.REGULAR, nextMonthUtc.minusNanos(500_000_000)); // included through the final fractional second
         post(owner, PostType.REGULAR, nextMonthUtc);
         post(owner, PostType.FLASH, firstUtc.plusDays(2)).updateStatus(BaseStatus.INACTIVE);
         var stats = start();
@@ -344,7 +341,7 @@ class FollowupQueryTest {
         assertEquals("NEW_MEMBER", schedule.getUserRole());
         assertThat(schedule.getSchedules()).extracting("date", "eventCount").containsExactly(
                 tuple(LocalDate.of(2024, 2, 1), 2L), tuple(LocalDate.of(2024, 2, 2), 1L),
-                tuple(LocalDate.of(2024, 2, 29), 1L));
+                tuple(LocalDate.of(2024, 2, 29), 2L));
         assertThat(calendar.getMonthlySchedule(actor, LocalDate.of(2024, 4, 1)).getSchedules()).isEmpty();
     }
 }

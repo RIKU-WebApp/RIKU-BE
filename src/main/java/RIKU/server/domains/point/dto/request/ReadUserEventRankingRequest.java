@@ -22,5 +22,9 @@ public class ReadUserEventRankingRequest {
 
     @NotEmpty(message = "포인트 타입 목록은 비어 있을 수 없습니다.")
     @Schema(description = "조회할 포인트 타입 리스트", example = "[\"ADD_FLASH_CREATE\", \"ADD_FLASH_JOIN\"]")
-    private List<PointType> pointTypes;
+    private List<@NotNull PointType> pointTypes;
+    @jakarta.validation.constraints.AssertTrue(message = "종료일은 시작일 이후여야 합니다.")
+    public boolean isPeriodValid() {
+        return startDate == null || endDate == null || !endDate.isBefore(startDate);
+    }
 }

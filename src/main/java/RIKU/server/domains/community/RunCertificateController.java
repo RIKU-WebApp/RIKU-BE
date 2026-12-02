@@ -19,12 +19,24 @@ import java.util.List;
 public class RunCertificateController {
     private final RunCertificateRepository certificates;
     private final BadgeStorage storage;
+    private final org.springframework.context.ApplicationEventPublisher events;
+    private final RIKU.server.domains.user.repository.UserRepository users;
 
     @GetMapping
-    public BaseResponse<List<RunCertificateRepository.Summary>> list(@AuthenticationPrincipal AuthMember member) {
-        return new BaseResponse<>(certificates.findByUserIdOrderByIdDesc(member.getId()));
+    public BaseResponse<List<RunCertificateRepository.Summary>> list(@AuthenticationPrincipal AuthMember member,
+            @RequestParam(defaultValue="9223372036854775807") long before,
+            @RequestParam(defaultValue="50") int limit) {
+        if (limit < 1 || limit > 100) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        return new BaseResponse<>(certificates.findByUserIdAndIdLessThanOrderByIdDesc(member.getId(), before,
+                org.springframework.data.domain.PageRequest.of(0, limit)));
     }
 
+    @GetMapping("/count")
+    public BaseResponse<Long> count(@AuthenticationPrincipal AuthMember member) {
+        return new BaseResponse<>(certificates.countByUserId(member.getId()));
+    }
+
+    @org.springframework.transaction.annotation.Transactional
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public BaseResponse<Long> save(@AuthenticationPrincipal AuthMember member, @RequestParam String title,
                                    @RequestParam LocalDate date, @RequestParam MultipartFile image,
@@ -37,10 +49,12 @@ public class RunCertificateController {
                 || distanceKm.stripTrailingZeros().scale() > 2)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "거리(km)를 확인해 주세요.");
         }
-        byte[] bytes = image.getBytes();
-        if (bytes[0] != (byte) 0xff || bytes[1] != (byte) 0xd8 || bytes[2] != (byte) 0xff) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        byte[] bytes = RIKU.server.infra.storage.ValidatedImage.read(image, true).bytes();
+        users.findForUpdate(member.getId()).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (certificates.storedBytes(member.getId()) + bytes.length > 50L * 1024 * 1024) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "회원별 기록증 저장 한도를 초과했습니다.");
         }
+        events.publishEvent(new BadgeMembersChanged(java.util.Set.of(member.getId())));
         return new BaseResponse<>(certificates.save(new RunCertificate(member.getId(), name, date, distanceKm, bytes)).id());
     }
 
@@ -53,6 +67,7 @@ public class RunCertificateController {
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@AuthenticationPrincipal AuthMember member, @PathVariable Long id) {
         if(certificates.deleteOwned(id, member.getId()) != 1) return ResponseEntity.notFound().build();
+        events.publishEvent(new BadgeMembersChanged(java.util.Set.of(member.getId())));
         storage.rememberCertificate(member.getId());
         return ResponseEntity.noContent().build();
     }

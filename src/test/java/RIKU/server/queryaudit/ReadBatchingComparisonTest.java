@@ -68,7 +68,7 @@ class ReadBatchingComparisonTest {
     }
     AuthMember auth(User u) { return AuthMember.of(u.getId(),u.getStudentId(),"",AuthorityUtils.createAuthorityList("ROLE_ADMIN"),BaseStatus.ACTIVE); }
     Post post(User u,PostType type,boolean closed) {
-        var p=posts.save(Post.create(u,"run","park",LocalDateTime.now().plusDays(1),"body",null,type));
+        var p=posts.save(Post.create(u,"run","park",LocalDateTime.now(java.time.ZoneOffset.UTC).minusHours(1),"body",null,type));
         if(closed) p.updatePostStatus(PostStatus.CLOSED); return p;
     }
     Participant participant(Post p,User u,boolean attended) {
@@ -107,10 +107,10 @@ class ReadBatchingComparisonTest {
             var a=participant(p,u,true); stamp("participant","participant_id",a.getId(),boundary);
             var v=points.save(UserPoint.create(u,-7,"negative",PointType.ADD_ATTENDANCE)); stamp("user_point","point_id",v.getId(),boundary);
             var old=points.save(UserPoint.create(u,999,"old",PointType.ADD_ATTENDANCE)); stamp("user_point","point_id",old.getId(),boundary.minusNanos(1000));
-            participant(p,u,false); // not attended, despite being in the season
+            participant(post(u,PostType.REGULAR,true),u,false); // not attended, despite being in the season
         }
         var s=start(); var expected=users.findAll().stream().map(u->ReadUsersResponse.of(u,
-                points.sumPointsByUserSince(u,boundary),participants.countByUserAndParticipantStatusAndCreatedAtGreaterThanEqual(u,ParticipantStatus.ATTENDED,boundary))).toList();
+                points.sumPointsByUserSince(u,boundary),participants.countByUserAndParticipantStatusAndPostDateGreaterThanEqual(u,ParticipantStatus.ATTENDED,boundary))).toList();
         var before=cost(s); s=start(); var actual=admin.getUsers(actor); var after=cost(s);
         same(expected,actual); comparison("admin_"+count,before,after);
         assertEquals(count*2L+1,before.sql); assertEquals(count==0?1:3,after.sql);
@@ -163,8 +163,16 @@ class ReadBatchingComparisonTest {
         var s=start(); oldAttendance.fixAttendRun(type.name(),oldPost.getId(),auth(owner),requests);
         var before=cost(s); var expected=state(oldPost,people);
         s=start(); attendance.fixAttendRun(type.name(),newPost.getId(),auth(owner),requests);
-        var after=cost(s); assertEquals(expected,state(newPost,people)); comparison("duplicates_"+type,before,after);
-        assertEquals(1,points.findByPostIdAndUserIdIn(newPost.getId(),people.stream().map(User::getId).toList()).size());
+        var after=cost(s);
+        var actual = state(newPost, people);
+        if (type == PostType.FLASH) {
+            assertEquals(expected.participants(), actual.participants());
+            assertTrue(actual.points().isEmpty(), "No other attendee remains to qualify the organizer");
+        } else {
+            assertEquals(expected, actual);
+            comparison("duplicates_" + type, before, after);
+            assertEquals(1, actual.points().size());
+        }
     }
 
     @Test void manualDuplicatesKeepCallbacksAndEmptyRequestsDoNotQueryIn() {

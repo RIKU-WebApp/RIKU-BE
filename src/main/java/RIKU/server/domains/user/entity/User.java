@@ -43,6 +43,22 @@ public class User extends BaseEntity {
     @Column(name = "is_pacer")
     private Boolean isPacer;
 
+    private boolean rankingExcluded;
+    private boolean rankingTabHidden;
+    private String sessionVersion;
+    private java.time.Instant temporaryPasswordExpiresAt;
+
+    @Override
+    public void updateStatus(RIKU.server.global.entity.BaseStatus status) {
+        if (getStatus() != status) sessionVersion = java.util.UUID.randomUUID().toString();
+        super.updateStatus(status);
+    }
+
+    public void issueTemporaryPassword(String hash) {
+        password = hash;
+        temporaryPasswordExpiresAt = java.time.Instant.now().plus(java.time.Duration.ofHours(1));
+    }
+
     private User(String studentId, String password, String name, String college, String major, String phone, UserRole userRole, Boolean isPacer) {
         this.studentId = studentId;
         this.password = password;
@@ -67,8 +83,12 @@ public class User extends BaseEntity {
     public void updatePacer(Boolean isPacer) { this.isPacer = isPacer; }
 
     public void updateUserRole(UserRole userRole) {
+        if (this.userRole != userRole) sessionVersion = java.util.UUID.randomUUID().toString();
         this.userRole = userRole;
     }
 
-    public void updatePassword(String password) { this.password = password; }
+    public void updatePassword(String password) {
+        this.password = password;
+        temporaryPasswordExpiresAt = null;
+    }
 }

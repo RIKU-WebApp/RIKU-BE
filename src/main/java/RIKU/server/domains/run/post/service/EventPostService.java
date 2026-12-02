@@ -53,8 +53,10 @@ public class EventPostService {
         // 1. validate(권한 및 날짜 확인)
         validate(authMember, request);
 
+        if (request.isReplaceGroups()) request.plans();
+
         // 2. 게시글 작성자 조회
-        User user = userRepository.findById(authMember.getId())
+        User user = userRepository.findForUpdate(authMember.getId())
                 .orElseThrow(() -> new UserException(BaseResponseStatus.USER_NOT_FOUND));
 
         // 3. 중복 글 검사
@@ -77,20 +79,16 @@ public class EventPostService {
         EventPost eventPost = request.toEventPostEntity(savedPost, request.getEventType());
         eventPostRepository.save(eventPost);
 
-        try {
-            // 게시글 작성자를 참여자로 추가
-            Participant participant = request.isReplaceGroups() && !request.getGroupPlans().isEmpty()
-                    ? Participant.createWithGroup(savedPost, user, request.getGroupPlans().get(0).getName())
-                    : Participant.create(savedPost, user);
-            participantRepository.save(participant);
+        // 게시글 작성자를 참여자로 추가
+        Participant participant = request.isReplaceGroups() && !request.getGroupPlans().isEmpty()
+                ? Participant.createWithGroup(savedPost, user, request.getGroupPlans().get(0).getName())
+                : Participant.create(savedPost, user);
+        participantRepository.save(participant);
 
-            if (request.getCapacity() != null || request.isReplaceGroups())
-                waitlist.configure(savedPost, true, request.getCapacity(), request.isReplaceGroups() ? request.plans() : null);
-            return eventPost.getId();
+        if (request.getCapacity() != null || request.isReplaceGroups())
+            waitlist.configure(savedPost, true, request.getCapacity(), request.isReplaceGroups() ? request.plans() : null);
+        return eventPost.getId();
 
-        } catch (Exception e) {
-            throw new PostException(BaseResponseStatus.POST_CREATION_FAILED);
-        }
     }
 
     // 게시글 상세 조회

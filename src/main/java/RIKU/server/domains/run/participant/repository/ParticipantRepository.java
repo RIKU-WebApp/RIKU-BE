@@ -17,19 +17,21 @@ import java.util.Optional;
 
 @Repository
 public interface ParticipantRepository extends JpaRepository<Participant, Long> {
+    boolean existsByPostAndParticipantStatusAndUserIdNot(Post post, ParticipantStatus status, Long userId);
+
     @EntityGraph(attributePaths = "post")
     @Query("select p from Participant p where p.user.id=:userId and p.participantStatus=:attendance and p.post.postStatus=:closed and p.post.status=:active")
     List<Participant> findAttendedForBadges(@Param("userId") Long userId,@Param("attendance") ParticipantStatus attendance,
             @Param("closed") RIKU.server.domains.run.post.entity.PostStatus closed,@Param("active") RIKU.server.global.entity.BaseStatus active);
 
     @Query("select new RIKU.server.domains.run.participant.repository.UserParticipationCount(p.user.id, count(p)) " +
-            "from Participant p where p.participantStatus = :status and p.createdAt >= :fromUtc group by p.user.id")
+            "from Participant p where p.participantStatus = :status and p.post.date >= :fromUtc group by p.user.id")
     List<UserParticipationCount> countAttendedByUserSince(@Param("status") ParticipantStatus status,
                                                         @Param("fromUtc") LocalDateTime fromUtc);
 
     List<Participant> findByPostIdAndUserIdIn(Long postId, List<Long> userIds);
 
-    @Query("select p from Participant p where p.post = :post and p.user.id in " +
+    @Query("select p from Participant p where p.post = :post and p.user.status = RIKU.server.global.entity.BaseStatus.ACTIVE and p.user.id in " +
             "(select pacer.user.id from Pacer pacer where pacer.post = :post)")
     List<Participant> findPacerParticipants(@Param("post") Post post);
 
@@ -44,14 +46,6 @@ public interface ParticipantRepository extends JpaRepository<Participant, Long> 
 
     // 특정 게시글의 모든 참여자 리스트 조회
     List<Participant> findByPost(Post post);
-
-    interface GroupCount {
-        String getName();
-        long getUsed();
-    }
-
-    @Query("select coalesce(p.group, '') as name, count(p) as used from Participant p where p.post.id = :id group by p.group")
-    List<GroupCount> countConfirmedByGroup(@Param("id") Long id);
 
     @EntityGraph(attributePaths = "user")
     @Query("select p from Participant p where p.post = :post order by p.id")
@@ -80,7 +74,7 @@ public interface ParticipantRepository extends JpaRepository<Participant, Long> 
     int countByPostId(@Param("postId") Long postId);
 
     // 특정 유저가 특정 상태로 참여한 횟수 조회
-    int countByUserAndParticipantStatusAndCreatedAtGreaterThanEqual(User user, ParticipantStatus participantStatus, LocalDateTime fromUtc);
+    int countByUserAndParticipantStatusAndPostDateGreaterThanEqual(User user, ParticipantStatus participantStatus, LocalDateTime fromUtc);
 
     // 특정 게시글 페이저 유저 ID 조회
     @Query("SELECT p.user.id FROM Pacer p WHERE p.post = :post")

@@ -23,7 +23,7 @@ import RIKU.server.global.entity.BaseStatus;
 import RIKU.server.global.util.DateTimeUtils;
 import RIKU.server.infra.storage.S3Uploader;
 import RIKU.server.security.AuthMember;
-import com.amazonaws.services.s3.AmazonS3;
+import software.amazon.awssdk.services.s3.S3Client;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
@@ -63,7 +63,7 @@ class RankingIntegrationTest {
     @Autowired PlatformTransactionManager transactionManager;
     @Autowired JdbcTemplate jdbc;
     @Autowired EntityManagerFactory emf;
-    @MockBean AmazonS3 amazonS3;
+    @MockBean S3Client amazonS3;
     @MockBean S3Uploader s3;
     @MockBean(name = "rankingRefreshExecutor") ThreadPoolTaskExecutor refreshExecutor;
     private final Queue<Runnable> refreshes = new ArrayDeque<>();
@@ -238,6 +238,9 @@ class RankingIntegrationTest {
         var before = cache.get(seasonQuery()); drain();
         var profile = new UpdateProfileRequest();
         profile.setPhone("01012345678"); profile.setPassword("Changed1234!");
+        String hash = new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().encode("Current123!");
+        jdbc.update("update users set password=? where user_id=?", hash, member.getId());
+        profile.setCurrentPassword("Current123!");
         userService.updateProfile(auth(member), profile);
         var change = new UpdateUsersRequest();
         ReflectionTestUtils.setField(change, "studentId", member.getStudentId());
@@ -359,8 +362,9 @@ class RankingIntegrationTest {
         ReflectionTestUtils.setField(correction, "isAttend", true);
         participantService.fixAttendRun("regular", post.getId(), auth(member), List.of(correction));
         start(); drain(); assertEquals(4, stats.getPrepareStatementCount());
-        assertSame(pastAfterDeletion, cache.get(past));
-        assertEquals(10, cache.get(current).forUser(member.getId()).getUserPoints().getTotalPoints());
+        assertNotSame(pastAfterDeletion, cache.get(past));
+        assertEquals(10, cache.get(past).forUser(member.getId()).getUserPoints().getTotalPoints());
+        assertSame(todayBefore, cache.get(current));
         assertEquals(10, cache.get(allTime).forUser(member.getId()).getUserPoints().getTotalPoints());
     }
 
@@ -399,7 +403,7 @@ class RankingIntegrationTest {
         point(negative, -1, PointType.REMOVE, time);
         User inactive = user("비활성"); inactive.updateStatus(BaseStatus.INACTIVE); users.save(inactive);
         point(inactive, 100, PointType.ADD_ATTENDANCE, time);
-        jdbc.update("insert into users(user_id, student_id, name, status) values (10, 'excluded', '제외회원', 'ACTIVE')");
+        jdbc.update("insert into users(user_id, student_id, name, status, ranking_excluded, ranking_tab_hidden) values (10, 'excluded', '제외회원', 'ACTIVE', true, false)");
         point(users.findById(10L).orElseThrow(), 100, PointType.ADD_ATTENDANCE, time);
         var result = service.getUserPointRanking(auth(zero));
         assertEquals(List.of(koreanA.getId(), koreanB.getId(), english.getId()), result.getTop20().stream().limit(3).map(r -> r.getUserId()).toList());

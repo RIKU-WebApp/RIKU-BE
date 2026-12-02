@@ -55,8 +55,9 @@ public class ParticipantController {
             @PathVariable String runType,
             @PathVariable Long postId,
             @RequestParam(required = false) String group,
+            @RequestParam(required = false) Boolean participating,
             @AuthenticationPrincipal AuthMember authMember) {
-        UpdateParticipantResponse response = participantService.joinRun(runType, postId, group, authMember);
+        UpdateParticipantResponse response = participantService.joinRun(runType, postId, group, authMember, participating);
         return new BaseResponse<>(response);
     }
 
@@ -94,6 +95,15 @@ public class ParticipantController {
         return new BaseResponse<>(response);
     }
 
+    @PatchMapping("/close-with-attendance")
+    public BaseResponse<Map<String, Object>> closeWithAttendance(
+            @PathVariable String runType, @PathVariable Long postId,
+            @AuthenticationPrincipal AuthMember member,
+            @Valid @RequestBody List<@jakarta.validation.constraints.NotNull @Valid ManualAttendParticipantRequest> changes) {
+        participantService.closeWithAttendance(runType, postId, member, changes);
+        return new BaseResponse<>(Map.of("message", "출석을 종료합니다."));
+    }
+
     @Operation(summary = "참여자 출석 처리", description = """
             
             생성자가 출석하지 못한 참여자를 수동으로 출석 처리합니다.(생성자 권한)
@@ -104,7 +114,7 @@ public class ParticipantController {
             @PathVariable String runType,
             @PathVariable Long postId,
             @AuthenticationPrincipal AuthMember authMember,
-            @Valid @RequestBody List<@Valid ManualAttendParticipantRequest> request) {
+            @Valid @RequestBody List<@jakarta.validation.constraints.NotNull @Valid ManualAttendParticipantRequest> request) {
         participantService.manualAttendRun(runType, postId, authMember, request);
 
         Map<String, Object> response = new HashMap<>();
@@ -123,7 +133,7 @@ public class ParticipantController {
             @PathVariable String runType,
             @PathVariable Long postId,
             @AuthenticationPrincipal AuthMember authMember,
-            @Valid @RequestBody List<@Valid ManualAttendParticipantRequest> request) {
+            @Valid @RequestBody List<@jakarta.validation.constraints.NotNull @Valid ManualAttendParticipantRequest> request) {
         participantService.fixAttendRun(runType, postId, authMember, request);
 
         Map<String, Object> response = new HashMap<>();

@@ -9,7 +9,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 @Entity
-@Table(name = "participant")
+@Table(name = "participant", uniqueConstraints = @UniqueConstraint(name = "uq_participant_post_user", columnNames = {"post_id", "user_id"}))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Participant extends BaseEntity {

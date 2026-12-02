@@ -39,10 +39,15 @@ class PasswordInquiryService {
     }
 
     @Transactional
-    public PasswordInquiry update(long id, Feedback.Status status) {
-        PasswordInquiry inquiry = inquiries.findById(id)
+    public PasswordInquiry update(long id, Feedback.Status status, Long actor) {
+        PasswordInquiry inquiry = inquiries.findForUpdate(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "비밀번호 문의를 찾을 수 없습니다."));
-        inquiry.updateStatus(status);
+        inquiry.updateStatus(status, actor);
         return inquiry;
+    }
+    @org.springframework.scheduling.annotation.Scheduled(cron = "0 20 3 * * *", zone = "Asia/Seoul")
+    @Transactional
+    public void purgeCompleted() {
+        inquiries.purge(java.time.Instant.now().minus(Duration.ofDays(30)));
     }
 }

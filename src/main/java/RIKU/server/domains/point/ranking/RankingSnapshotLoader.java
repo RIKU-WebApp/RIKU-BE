@@ -19,14 +19,13 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class RankingSnapshotLoader {
-    private static final Set<Long> EXCLUDED_USER_IDS = Set.of(10L, 29L, 6L, 79L);
     private final UserRepository userRepository;
     private final UserPointRepository userPointRepository;
 
     // Never populate a shared cache from the caller's potentially older transaction snapshot.
     @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
     public RankingSnapshot load(RankingQuery query) {
-        var members = userRepository.findRankingMembers(BaseStatus.ACTIVE, EXCLUDED_USER_IDS);
+        var members = userRepository.findRankingMembers(BaseStatus.ACTIVE);
         var totals = query.endExclusive() == null
                 ? userPointRepository.sumByUserSince(query.start())
                 : userPointRepository.sumByUserInEvent(query.start(), query.endExclusive(), query.pointTypes());

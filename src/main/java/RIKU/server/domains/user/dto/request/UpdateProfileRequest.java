@@ -20,6 +20,9 @@ public class UpdateProfileRequest {
     @Length(min = 8, max = 20, message = "8 ~ 20자리 이내")
     private String password;
 
+    @jakarta.validation.constraints.Size(max = 100)
+    private String currentPassword;
+
     @Nullable
     private MultipartFile userProfileImg;
 }

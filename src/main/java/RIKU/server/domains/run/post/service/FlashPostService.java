@@ -53,8 +53,10 @@ public class FlashPostService {
         // 1. validate(날짜 확인)
         validate(request);
 
+        if (request.isReplaceGroups()) request.plans();
+
         // 2. 게시글 작성자 조회
-        User user = userRepository.findById(authMember.getId())
+        User user = userRepository.findForUpdate(authMember.getId())
                 .orElseThrow(() -> new UserException(BaseResponseStatus.USER_NOT_FOUND));
 
         // 3. 중복 글 검사
@@ -77,26 +79,23 @@ public class FlashPostService {
         FlashPost flashPost = request.toFlashPostEntity(savedPost);
         flashPostRepository.save(flashPost);
 
-        try {
-            // 게시글 작성자를 참여자로 추가
-            Participant participant = request.isReplaceGroups() && !request.getGroupPlans().isEmpty()
-                    ? Participant.createWithGroup(savedPost, user, request.getGroupPlans().get(0).getName())
-                    : Participant.create(savedPost, user);
-            participantRepository.save(participant);
+        // 게시글 작성자를 참여자로 추가
+        Participant participant = request.isReplaceGroups() && !request.getGroupPlans().isEmpty()
+                ? Participant.createWithGroup(savedPost, user, request.getGroupPlans().get(0).getName())
+                : Participant.create(savedPost, user);
+        participantRepository.save(participant);
 
-            if (request.getCapacity() != null || request.isReplaceGroups())
-                waitlist.configure(savedPost, true, request.getCapacity(), request.isReplaceGroups() ? request.plans() : null);
-            return flashPost.getId();
+        if (request.getCapacity() != null || request.isReplaceGroups())
+            waitlist.configure(savedPost, true, request.getCapacity(), request.isReplaceGroups() ? request.plans() : null);
+        return flashPost.getId();
 
-        } catch (Exception e) {
-            throw new PostException(BaseResponseStatus.POST_CREATION_FAILED);
-        }
     }
 
     // 게시글 상세 조회
     public ReadFlashPostDetailResponse getPostDetail(Long postId, AuthMember authMember) {
         // 1. 게시글 조회
         Post post = postRepository.findById(postId)
+                .filter(row -> row.getPostType() == RIKU.server.domains.run.post.entity.PostType.FLASH)
                 .orElseThrow(() -> new PostException(BaseResponseStatus.POST_NOT_FOUND));
 
         // 2. 참여자 조회

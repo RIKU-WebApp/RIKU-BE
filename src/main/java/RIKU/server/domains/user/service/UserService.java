@@ -71,24 +71,26 @@ public class UserService {
         }
         String encodedPassword = passwordEncoder.encode(request.getPassword());
         User user = request.toEntity(request, encodedPassword);
-        Long userId;
-        try {
-            userId = userRepository.saveAndFlush(user).getId();
-        } catch (DataIntegrityViolationException ex) {
-            // Concurrent signups may both pass the existence checks before either insert commits.
-            for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
-                if (cause instanceof ConstraintViolationException violation && violation.getConstraintName() != null) {
-                    String key = violation.getConstraintName();
-                    switch (key.substring(key.lastIndexOf('.') + 1)) {
-                        case "UKdu5v5sr43g5bfnji4vb8hg5s3" -> throw SignupConflictException.phone();
-                        case "UKqh3otyipv2k9hqte4a1abcyhq" -> throw SignupConflictException.studentId();
-                    }
-                }
-            }
-            throw ex;
-        }
+        Long userId = saveAccount(user).getId();
         events.publishEvent(RankingChanged.members());
         return userId;
+    }
+
+    private User saveAccount(User user) {
+        try {
+            return userRepository.saveAndFlush(user);
+        } catch (DataIntegrityViolationException failure) {
+            for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+                if (cause instanceof ConstraintViolationException violation && violation.getConstraintName() != null) {
+                    String key = violation.getConstraintName().toLowerCase(java.util.Locale.ROOT);
+                    if (key.contains("uq_phone_normalized") || key.contains("ukdu5v5sr43g5bfnji4vb8hg5s3")) {
+                        throw SignupConflictException.phone();
+                    }
+                    if (key.contains("ukqh3otyipv2k9hqte4a1abcyhq")) throw SignupConflictException.studentId();
+                }
+            }
+            throw failure;
+        }
     }
 
     // 마이페이지 조회
@@ -102,14 +104,13 @@ public class UserService {
         int totalPoints = userPointRepository.sumPointsByUserSince(user, fromUtc);
 
         // 3. 출석 완료한 참여내역 수
-        int participationCount = participantRepository.countByUserAndParticipantStatusAndCreatedAtGreaterThanEqual(user, ParticipantStatus.ATTENDED, fromUtc);
+        int participationCount = participantRepository.countByUserAndParticipantStatusAndPostDateGreaterThanEqual(user, ParticipantStatus.ATTENDED, fromUtc);
 
         // 4. 해당 월의 출석 현황 리스트
         LocalDate startDate = date.withDayOfMonth(1);
-        LocalDate endDate = startDate.plusMonths(1).minusDays(1);
 
-        LocalDateTime startDateTime = startDate.atStartOfDay();
-        LocalDateTime endDateTime = endDate.atTime(23, 59, 59);
+        LocalDateTime startDateTime = DateTimeUtils.startOfDayUtc(startDate);
+        LocalDateTime endDateTime = DateTimeUtils.startOfDayUtc(startDate.plusMonths(1));
 
         List<LocalDateTime> dateTimes = userPointRepository.findAttendanceDatesInMonth(user, PointType.ADD_ATTENDANCE, startDateTime, endDateTime);
         List<LocalDate> attendanceDates = dateTimes.stream()
@@ -133,12 +134,20 @@ public class UserService {
     @Transactional
     public void updateProfile(AuthMember authMember, UpdateProfileRequest request) {
         // 유저 조회
-        User user = userRepository.findById(authMember.getId())
+        User user = userRepository.findForUpdate(authMember.getId())
                 .orElseThrow(() -> new UserException(BaseResponseStatus.USER_NOT_FOUND));
 
         // 전화번호 업데이트 (입력값이 있는 경우만 변경)
         String phone = (request.getPhone() != null && !request.getPhone().isEmpty()) ? request.getPhone() : user.getPhone();
 
+        if (request.getPhone() != null && !request.getPhone().isBlank()) {
+            phone = request.getPhone().replace("-", "");
+            if (userRepository.countOtherPhones(phone, user.getId()) != 0) throw SignupConflictException.phone();
+        }
+        if (request.getPassword() != null && !request.getPassword().isEmpty() &&
+                (request.getCurrentPassword() == null || !passwordEncoder.matches(request.getCurrentPassword(), user.getPassword()))) {
+            throw new UserException(BaseResponseStatus.INVALID_PASSWORD);
+        }
         // 비밀번호 업데이트 (입력값이 있는 경우만 변경)
         String password = (request.getPassword() != null && !request.getPassword().isEmpty())
                 ? passwordEncoder.encode(request.getPassword())
@@ -170,6 +179,7 @@ public class UserService {
         // 프로필 업데이트
         boolean rankingChanged = !Objects.equals(user.getProfileImageUrl(), profileImageUrl);
         user.updateProfile(phone, password, profileImageUrl);
+        saveAccount(user);
         if (rankingChanged) events.publishEvent(RankingChanged.members());
     }
 
@@ -177,11 +187,12 @@ public class UserService {
     @Transactional
     public void attendProfile(AuthMember authMember) {
         // 1. 유저 조회
-        User user = userRepository.findById(authMember.getId())
+        User user = userRepository.findForUpdate(authMember.getId())
                 .orElseThrow(() -> new UserException(BaseResponseStatus.USER_NOT_FOUND));
 
         // 2. UTC 기준 날짜로 변환
-        LocalDate kstToday = LocalDate.now(DateTimeUtils.getDefaultZone());
+        LocalDateTime now = LocalDateTime.now(java.time.ZoneOffset.UTC);
+        LocalDate kstToday = DateTimeUtils.toUserLocalDate(now);
         LocalDateTime utcStartOfToday = DateTimeUtils.startOfDayUtc(kstToday);
         LocalDateTime utcEndOfToday = DateTimeUtils.endOfDayUtc(kstToday);
 
@@ -191,8 +202,9 @@ public class UserService {
         }
 
         // 3. 출석 포인트 1점 적립
-        UserPoint userPoint = UserPoint.create(user, 1, "오늘의 출석", PointType.ADD_ATTENDANCE);
+        UserPoint userPoint = UserPoint.dailyCheckIn(user, now);
         userPointRepository.save(userPoint);
+        events.publishEvent(new RIKU.server.domains.community.BadgeMembersChanged(java.util.Set.of(user.getId())));
         events.publishEvent(RankingChanged.points(List.of(userPoint)));
     }
 }

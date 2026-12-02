@@ -25,9 +25,8 @@ class RankingCacheTest {
     }
 
     @Test void hiddenAccountsOnlyAffectRankingTab() {
-        for (long id : List.of(231L, 331L, 412L))
-            assertTrue(new RankingMember(id, "동명이인", null).hiddenFromRankingTab());
-        assertFalse(new RankingMember(1L, "동명이인", null).hiddenFromRankingTab());
+        assertTrue(new RankingMember(1L, "동명이인", null, true).hiddenFromRankingTab());
+        assertFalse(new RankingMember(1L, "동명이인", null, false).hiddenFromRankingTab());
         var snapshot = new RankingSnapshot(List.of(ReadUserPointResponse.of(1L, null, "가", 10),
                 ReadUserPointResponse.of(2L, null, "나", 5)), Set.of(1L));
         assertNull(snapshot.forUser(1L).getUserPoints());
@@ -73,7 +72,7 @@ class RankingCacheTest {
         verify(loader, times(2)).load(query);
     }
 
-    @Test void unchangedSnapshotSurvivesThirtySecondsAndLongInactivity() {
+    @Test void unchangedSnapshotSurvivesThirtySecondsAndExpiresAfterLongInactivity() {
         var loader = mock(RankingSnapshotLoader.class);
         var original = snapshot(0);
         when(loader.load(query)).thenReturn(original);
@@ -84,7 +83,7 @@ class RankingCacheTest {
         assertSame(original, cache.get(query));
         time.set(Duration.ofDays(30).toNanos());
         assertSame(original, cache.get(query));
-        verify(loader, times(1)).load(query);
+        verify(loader, times(2)).load(query);
     }
 
     @Test void inactiveQueriesAreNotPrecomputedButMustRefreshOnTheirNextRead() {

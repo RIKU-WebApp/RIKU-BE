@@ -2,7 +2,7 @@ WITH scores AS (
     SELECT p.user_id, EXTRACT(YEAR_MONTH FROM TIMESTAMPADD(HOUR, 9, p.created_at)) AS month_key,
            SUM(p.point) AS points
     FROM user_point p JOIN users u ON u.user_id = p.user_id
-    WHERE p.created_at < ? AND u.status = 'ACTIVE' AND u.user_id NOT IN (10,29,6,79)
+    WHERE p.created_at < ? AND u.status = 'ACTIVE' AND u.ranking_excluded = FALSE
     GROUP BY p.user_id, month_key
     HAVING SUM(p.point) > 0
 )

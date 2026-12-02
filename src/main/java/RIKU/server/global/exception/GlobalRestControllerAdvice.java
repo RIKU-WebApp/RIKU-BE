@@ -21,10 +21,22 @@ public class GlobalRestControllerAdvice {
     }
 
     @ExceptionHandler(CustomException.class)
-    public BaseResponse<Object> handleCustomException (CustomException e) {
-        return new BaseResponse<>(e.getStatus());
+    public ResponseEntity<BaseResponse<Object>> handleCustomException(CustomException e) {
+        HttpStatus http = switch (e.getStatus()) {
+            case UNAUTHORIZED_USER, UNAUTHORIZED_POST_ACCESS, UNAUTHORIZED_POST_TYPE, INACTIVE_USER, ACCESS_DENIED -> HttpStatus.FORBIDDEN;
+            case INVALID_USER_LOGIN -> HttpStatus.UNAUTHORIZED;
+            case POST_NOT_FOUND, USER_NOT_FOUND, COMMENT_NOT_FOUND, FLASH_POST_NOT_FOUND, REGULAR_POST_NOT_FOUND,
+                    TRAINING_POST_NOT_FOUND, EVENT_POST_NOT_FOUND, PACER_NOT_FOUND -> HttpStatus.NOT_FOUND;
+            case INVALID_POST_STATUS, ALREADY_CLOSED_POST, ALREADY_ATTENDED, ALREADY_ATTENDED_TODAY, DUPLICATE_POST, DUPLICATED_STUDENTID,
+                    DUPLICATED_PHONE, ALREADY_ASSIGNED_PACER, ALREADY_PARTICIPATED, ROLE_ALREADY_ASSIGNED -> HttpStatus.CONFLICT;
+            case FILE_SIZE_EXCEEDED, REQUEST_SIZE_EXCEEDED -> HttpStatus.PAYLOAD_TOO_LARGE;
+            case MULTIPARTFILE_CONVERT_FAIL_IN_MEMORY, ATTACHMENT_UPLOAD_FAILED, POST_IMAGE_UPLOAD_FAILED, PROFILE_IMAGE_UPLOAD_FAILED, POST_CREATION_FAILED -> HttpStatus.INTERNAL_SERVER_ERROR;
+            default -> HttpStatus.BAD_REQUEST;
+        };
+        return ResponseEntity.status(http).body(new BaseResponse<>(e.getStatus()));
     }
 
+    @org.springframework.web.bind.annotation.ResponseStatus(HttpStatus.PAYLOAD_TOO_LARGE)
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public BaseResponse<Object> handleMaxUploadSizeExceededException(MaxUploadSizeExceededException e) {
         log.error("[MaxUploadSizeExceededException] 요청 크기 초과: {}", e.getMessage());

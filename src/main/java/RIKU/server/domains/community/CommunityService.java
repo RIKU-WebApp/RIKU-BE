@@ -54,12 +54,16 @@ public class CommunityService {
         return new MyActivity(legacy.verifiedKm(),legacy.personalKm(),
                 legacy.badges().stream().filter(b -> b.source().equals("ADMIN")).toList(),legacy.records());
     }
+    public List<PersonalRunRecord> recordsBefore(Long id, java.time.LocalDate date, Long before) {
+        return records.before(id, date, before, PageRequest.of(0, 50));
+    }
+
     public MyActivity activity(Long id) {
         return activity(id,false);
     }
     private MyActivity activity(Long id,boolean ledger) {
-        var personal=records.findByUserIdOrderByDateDescIdDesc(id);
-        BigDecimal personalKm=personal.stream().map(PersonalRunRecord::getDistanceKm).reduce(BigDecimal.ZERO,BigDecimal::add);
+        var personal=records.findByUserIdOrderByDateDescIdDesc(id, PageRequest.of(0, 50));
+        BigDecimal personalKm=records.totalDistance(id);
         if(ledger) {
             var badges=new ArrayList<>(automatic.grants(id));
             addManualAwards(id,badges);
@@ -103,7 +107,7 @@ public class CommunityService {
     }
     @Transactional public void award(AuthMember actor,Long id,CommunityController.AwardRequest r) {
         admin(actor);
-        if(!users.existsById(id)) throw new ResponseStatusException(NOT_FOUND,"회원을 찾을 수 없습니다.");
+        if(users.findForUpdate(id).isEmpty()) throw new ResponseStatusException(NOT_FOUND,"회원을 찾을 수 없습니다.");
         if(awards.existsByUserIdAndName(id,r.name().trim())) throw new ResponseStatusException(CONFLICT,"이미 수여한 배지입니다.");
         awards.save(new BadgeAward(id,r.name().trim(),r.description(),actor.getId()));
     }
