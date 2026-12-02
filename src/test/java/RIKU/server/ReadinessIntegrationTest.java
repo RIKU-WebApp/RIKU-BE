@@ -33,6 +33,32 @@ class ReadinessIntegrationTest {
     @LocalServerPort int appPort;
     @Value("${local.management.port}") int managementPort;
 
+    @org.springframework.boot.test.context.TestConfiguration(proxyBeanMethods = false)
+    static class ProxyCheck {
+        @org.springframework.context.annotation.Bean
+        org.springframework.boot.web.servlet.FilterRegistrationBean<jakarta.servlet.Filter> clientAddress() {
+            jakarta.servlet.Filter probe = (request, response, chain) -> {
+                response.getWriter().print(request.getRemoteAddr());
+            };
+            var registration = new org.springframework.boot.web.servlet.FilterRegistrationBean<>(probe);
+            registration.addUrlPatterns("/test-client-address");
+            registration.setOrder(org.springframework.core.Ordered.HIGHEST_PRECEDENCE);
+            return registration;
+        }
+    }
+
+    @Test
+    void publicRequestBudgetReceivesTheLastExternalAddressFromTheLoopbackProxy() {
+        var headers = new org.springframework.http.HttpHeaders();
+        String url = "http://127.0.0.1:" + appPort + "/test-client-address";
+        for (String client : java.util.List.of("192.0.2.10", "192.0.2.11")) {
+            headers.set("X-Forwarded-For", "198.51.100.1, " + client);
+            var result = http.exchange(url, org.springframework.http.HttpMethod.GET,
+                    new org.springframework.http.HttpEntity<>(headers), String.class);
+            assertThat(result.getBody()).isEqualTo(client);
+        }
+    }
+
     @Test
     void readinessIsSeparateFromPublicPortAndFailsWhenApplicationRefusesTraffic() {
         String path = "/actuator/health/readiness";
