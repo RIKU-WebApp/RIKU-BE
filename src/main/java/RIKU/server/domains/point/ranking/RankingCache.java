@@ -41,7 +41,7 @@ public class RankingCache {
         this.loader = loader;
         this.refreshExecutor = refreshExecutor;
         this.ticker = ticker;
-        entries = Caffeine.newBuilder().maximumSize(32).ticker(ticker).build();
+        entries = Caffeine.newBuilder().maximumSize(32).expireAfterWrite(Duration.ofMinutes(5)).ticker(ticker).build();
     }
 
     public RankingSnapshot get(RankingQuery query) {

@@ -42,7 +42,7 @@ public class RunWaitlist {
         var config = limits.findOneByPostId(id);
         Map<String, Long> used = new HashMap<>();
         if (config.isPresent()) {
-            participants.countConfirmedByGroup(id).forEach(row -> used.put(row.getName(), row.getUsed()));
+            participants.countOccupiedGroups(id).forEach(row -> used.put(row.getName() == null ? "" : row.getName(), row.getUsed()));
         }
         Map<String, Long> waitingByGroup = new HashMap<>();
         for (var entry : entries) {

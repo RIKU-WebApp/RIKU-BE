@@ -55,8 +55,9 @@ public class ParticipantController {
             @PathVariable String runType,
             @PathVariable Long postId,
             @RequestParam(required = false) String group,
+            @RequestParam(required = false) Boolean participating,
             @AuthenticationPrincipal AuthMember authMember) {
-        UpdateParticipantResponse response = participantService.joinRun(runType, postId, group, authMember);
+        UpdateParticipantResponse response = participantService.joinRun(runType, postId, group, authMember, participating);
         return new BaseResponse<>(response);
     }
 

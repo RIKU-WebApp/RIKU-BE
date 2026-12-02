@@ -12,7 +12,8 @@ import lombok.NoArgsConstructor;
 
 @Entity
 @Table(name = "user_point",
-        uniqueConstraints = @UniqueConstraint(columnNames = {"user_id", "post_id"}))
+        uniqueConstraints = {@UniqueConstraint(columnNames = {"user_id", "post_id"}),
+                @UniqueConstraint(name = "uq_daily_attendance", columnNames = {"user_id", "attendance_day"})})
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class UserPoint extends BaseEntity {
@@ -24,6 +25,22 @@ public class UserPoint extends BaseEntity {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id")
     private User user;
+
+    @Override
+    protected java.time.LocalDateTime creationTime(java.time.LocalDateTime now) {
+        return post == null ? (checkInTime == null ? now : checkInTime) : post.getDate();
+    }
+
+    @Column(name="attendance_day")
+    private java.time.LocalDate attendanceDay;
+    @Transient private java.time.LocalDateTime checkInTime;
+
+    public static UserPoint dailyCheckIn(User user, java.time.LocalDateTime now) {
+        UserPoint entry = create(user, 1, "오늘의 출석", PointType.ADD_ATTENDANCE);
+        entry.checkInTime = now;
+        entry.attendanceDay = RIKU.server.global.util.DateTimeUtils.toUserLocalDate(now);
+        return entry;
+    }
 
     private int point;  // 적립(+) or 차감(-) 포인트 값
 

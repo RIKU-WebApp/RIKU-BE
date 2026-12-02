@@ -44,6 +44,7 @@ public class CommentService {
         // 4. 대댓글 대상 조회 (Optional)
         Long targetCommentId = request.getTargetId() != null
                 ? commentRepository.findById(request.getTargetId())
+                .filter(parent -> parent.getPost().getId().equals(postId) && parent.getStatus() == BaseStatus.ACTIVE)
                 .orElseThrow(() -> new PostException(BaseResponseStatus.COMMENT_NOT_FOUND))
                 .getId()
                 : null;

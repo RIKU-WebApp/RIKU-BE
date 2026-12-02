@@ -28,7 +28,7 @@ public class UserActivityService {
         var points = userPointRepository.findByUserAndCreatedAtGreaterThanEqualOrderByCreatedAtDesc(user, fromUtc).stream()
                 .map(point -> ReadPointListResponse.of(point, tag(point.getPointType()))).toList();
         int total = userPointRepository.sumPointsByUserSince(user, fromUtc);
-        int attendance = participantRepository.countByUserAndParticipantStatusAndCreatedAtGreaterThanEqual(
+        int attendance = participantRepository.countByUserAndParticipantStatusAndPostDateGreaterThanEqual(
                 user, ParticipantStatus.ATTENDED, fromUtc);
         return ReadUserParticipationsResponse.of(user, total, attendance, rank, points);
     }

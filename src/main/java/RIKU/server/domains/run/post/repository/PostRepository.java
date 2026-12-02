@@ -16,6 +16,8 @@ import java.util.Optional;
 
 @Repository
 public interface PostRepository extends JpaRepository<Post, Long> {
+    boolean existsByIdAndPostCreatorIdAndPostStatusAndPostType(Long id, Long creator, PostStatus status, PostType type);
+
     record SharePreview(String title, LocalDateTime date, String location, String postImageUrl) {}
 
     Optional<SharePreview> findSharePreviewByIdAndPostTypeAndStatusAndPostStatusNot(

@@ -65,7 +65,7 @@ class QueryReauditTest {
     @BeforeEach void season() { when(season.seasonStartUtc()).thenReturn(LocalDateTime.of(2000, 1, 1, 0, 0)); }
     User user() { return users.save(User.create(UUID.randomUUID().toString(), "test", "회원", "대학", "학과", null)); }
     AuthMember auth(User user) { return AuthMember.of(user.getId(), user.getStudentId(), "", AuthorityUtils.createAuthorityList("ROLE_ADMIN"), BaseStatus.ACTIVE); }
-    Post post(User user, PostType type) { return posts.save(Post.create(user, "title", "loc", LocalDateTime.now().plusDays(1), "body".repeat(1000), null, type)); }
+    Post post(User user, PostType type) { return posts.save(Post.create(user, "title", "loc", LocalDateTime.now(java.time.ZoneOffset.UTC).minusHours(1), "body".repeat(1000), null, type)); }
     Statistics start() {
         em.flush(); em.clear();
         var stats = emf.unwrap(SessionFactory.class).getStatistics(); stats.clear(); return stats;

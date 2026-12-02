@@ -21,6 +21,7 @@ public class UpdatePostRequest extends RIKU.server.domains.run.recruitment.Group
     @jakarta.validation.constraints.Max(1000)
     private Integer capacity;
     private boolean clearCapacity;
+    private boolean clearAttachments;
     private Boolean showFullImage;
 
     @Nullable
@@ -30,10 +31,13 @@ public class UpdatePostRequest extends RIKU.server.domains.run.recruitment.Group
     private String trainingType;
 
     @Nullable
-    @Size(min = 1, message = "내용은 최소 1자 이상이어야 합니다.")
+    @Size(min = 1, max = 255, message = "내용은 최소 1자 이상이어야 합니다.")
+    @jakarta.validation.constraints.Pattern(regexp = "(?s).*\\S.*", message = "공백만 입력할 수 없습니다.")
     private String title;      // 게시글 제목
 
     @Nullable
+    @jakarta.validation.constraints.Pattern(regexp = "(?s).*\\S.*", message = "공백만 입력할 수 없습니다.")
+    @Size(max = 255)
     private String location;    // 집합 장소
 
     @Nullable
@@ -43,6 +47,7 @@ public class UpdatePostRequest extends RIKU.server.domains.run.recruitment.Group
     private List<UpdatePacerRequest> pacers;
 
     @Nullable
+    @jakarta.validation.constraints.Pattern(regexp = "(?s).*\\S.*", message = "공백만 입력할 수 없습니다.")
     private String content;     // 게시글 내용
 
     @Nullable

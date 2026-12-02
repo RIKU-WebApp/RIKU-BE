@@ -51,7 +51,7 @@ public class RecruitmentService {
     public Long create(AuthMember actor, RecruitmentRequest request) {
         if (!request.date().isAfter(LocalDateTime.now(ZoneOffset.UTC)))
             throw new ResponseStatusException(BAD_REQUEST, "시작 시간은 현재 이후여야 합니다.");
-        User creator=users.findById(actor.getId()).orElseThrow();
+        User creator=users.findForUpdate(actor.getId()).orElseThrow();
         if (!actor.isAdmin() && !(creator.getUserRole()==UserRole.MEMBER && Boolean.TRUE.equals(creator.getIsPacer())))
             throw new ResponseStatusException(FORBIDDEN, "운영진 또는 페이서만 정규런을 만들 수 있습니다.");
         if (request.groups().stream().map(RecruitmentRequest.Group::name).distinct().count()!=request.groups().size())

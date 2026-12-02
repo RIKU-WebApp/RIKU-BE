@@ -46,6 +46,7 @@ public class RegularPostService {
     public ReadRegularPostDetailResponse getPostDetail(Long postId, AuthMember authMember) {
         // 1. 게시글 조회
         Post post = postRepository.findById(postId)
+                .filter(row -> row.getPostType() == RIKU.server.domains.run.post.entity.PostType.REGULAR)
                 .orElseThrow(() -> new PostException(BaseResponseStatus.POST_NOT_FOUND));
 
         // 2. 페이서 조회

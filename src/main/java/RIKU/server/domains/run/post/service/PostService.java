@@ -103,8 +103,22 @@ public class PostService {
     }
 
     // 게시글 수정하기
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public void updatePost(AuthMember authMember, String runType, Long postId, UpdatePostRequest request) {
+        MultipartFile cover = request.getPostImage();
+        var files = request.getAttachments();
+        boolean hasNewCover = cover != null && !cover.isEmpty();
+        if (hasNewCover || (files != null && !files.isEmpty())) {
+            PostType expectedType;
+            try { expectedType = PostType.valueOf(runType.toUpperCase(java.util.Locale.ROOT)); }
+            catch (IllegalArgumentException invalid) { throw new PostException(BaseResponseStatus.INVALID_RUN_TYPE); }
+            if (!postRepository.existsByIdAndPostCreatorIdAndPostStatusAndPostType(postId, authMember.getId(), PostStatus.NOW, expectedType)) {
+                throw new PostException(BaseResponseStatus.UNAUTHORIZED_POST_ACCESS);
+            }
+        }
+        String uploadedCover = hasNewCover ? uploadImage(cover, "postImg") : null;
+        List<String> uploadedFiles = request.isClearAttachments() ? List.of() : files == null ? null :
+                files.stream().map(file -> uploadImage(file, "attachmentImg")).toList();
         // 1. 게시글 조회
         Post post = postRepository.findForUpdate(postId)
                 .orElseThrow(() -> new PostException(BaseResponseStatus.POST_NOT_FOUND));
@@ -156,7 +170,11 @@ public class PostService {
         String location = request.getLocation() != null ? request.getLocation() : post.getLocation();
         LocalDateTime date = request.getDate() != null ? request.getDate() : post.getDate();
         String content = request.getContent() != null ? request.getContent() : post.getContent();
-        String postImageUrl = updateSingleImage(request.getPostImage(), post.getPostImageUrl(), "postImg");
+        String postImageUrl = post.getPostImageUrl();
+        if (cover != null) {
+            s3Uploader.deleteFileByUrl(postImageUrl);
+            postImageUrl = uploadedCover;
+        }
 
         post.updatePost(title, location, date, content, postImageUrl);
         if (request.getShowFullImage() != null) {
@@ -164,7 +182,7 @@ public class PostService {
         }
 
         // 7. 첨부파일 처리
-        updateMultipleImages(post, request.getAttachments(), "attachmentImg");
+        replaceAttachments(post, uploadedFiles);
 
         // 8. 러닝 유형별 분기 처리
         switch (postType) {
@@ -307,49 +325,20 @@ public class PostService {
         }
     }
 
-    private String updateSingleImage(MultipartFile image, String originUrl, String dirName) {
+    private String uploadImage(MultipartFile file, String directory) {
         try {
-            if (image != null && !image.isEmpty()) {
-                if (originUrl != null) {
-                    s3Uploader.deleteFileByUrl(originUrl);
-                }
-                return s3Uploader.upload(image, dirName);
-            } else if (image != null && image.isEmpty()) {
-                if (originUrl != null) {
-                    s3Uploader.deleteFileByUrl(originUrl);
-                }
-                return null;
-            }
-            return originUrl;
-        } catch (IOException e) {
+            return s3Uploader.upload(file, directory);
+        } catch (IOException failure) {
             throw new PostException(BaseResponseStatus.POST_IMAGE_UPLOAD_FAILED);
         }
     }
 
-    private void updateMultipleImages(Post post, List<MultipartFile> images, String dirName) {
-        if (images == null) { return; }
-
-        // 기존 첨부파일 삭제
-        List<Attachment> existingAttachments  = attachmentRepository.findByPost(post);
-        for (Attachment attachment : existingAttachments ) {
-            s3Uploader.deleteFileByUrl(attachment.getImageUrl());
-        }
-        attachmentRepository.deleteAll(existingAttachments );
-
-        // 요청된 파일이 비어있으면 첨부파일 제거만 하고 끝
-        if (images.isEmpty()) return;
-
-        // 새 첨부파일 업로드 및 저장
-        List<Attachment> newAttachments = new ArrayList<>();
-        for (MultipartFile file : images) {
-            try {
-                String uploadedUrl = s3Uploader.upload(file, dirName);
-                newAttachments.add(Attachment.create(post, uploadedUrl));
-            } catch (IOException e) {
-                throw new PostException(BaseResponseStatus.ATTACHMENT_UPLOAD_FAILED);
-            }
-        }
-        attachmentRepository.saveAll(newAttachments);
+    private void replaceAttachments(Post post, List<String> urls) {
+        if (urls == null) return;
+        List<Attachment> previous = attachmentRepository.findByPost(post);
+        previous.forEach(attachment -> s3Uploader.deleteFileByUrl(attachment.getImageUrl()));
+        attachmentRepository.deleteAll(previous);
+        attachmentRepository.saveAll(urls.stream().map(url -> Attachment.create(post, url)).toList());
     }
 
     private void updatePacers(Post post, List<UpdatePacerRequest> pacerRequests, boolean replace, boolean groupBased) {

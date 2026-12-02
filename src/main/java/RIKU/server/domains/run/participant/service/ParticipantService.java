@@ -40,6 +40,10 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class ParticipantService {
+    private static final java.security.SecureRandom RANDOM = new java.security.SecureRandom();
+    private final com.github.benmanes.caffeine.cache.Cache<String, Integer> attempts =
+            com.github.benmanes.caffeine.cache.Caffeine.newBuilder().maximumSize(50_000)
+                    .expireAfterWrite(java.time.Duration.ofMinutes(10)).build();
     private final RunWaitlist waitlist;
 
     private final ApplicationEventPublisher events;
@@ -78,7 +82,7 @@ public class ParticipantService {
         // 5. 날짜 검증
         LocalDateTime now = LocalDateTime.now(java.time.ZoneOffset.UTC);
         LocalDateTime openFrom = post.getDate().minusMinutes(10);
-        if (now.isBefore(openFrom)) {
+        if (now.isBefore(openFrom) || !now.isBefore(post.getDate().plusHours(4))) {
             throw new ParticipantException(BaseResponseStatus.INVALID_ATTENDANCE_TIME);
         }
 
@@ -130,6 +134,11 @@ public class ParticipantService {
     // 러닝 참여하기
     @Transactional
     public UpdateParticipantResponse joinRun(String runType, Long postId, String group, AuthMember authMember) {
+        return joinRun(runType, postId, group, authMember, null);
+    }
+
+    @Transactional
+    public UpdateParticipantResponse joinRun(String runType, Long postId, String group, AuthMember authMember, Boolean participating) {
         // 1. 게시글 조회
         Post post = postRepository.findForUpdate(postId)
                 .orElseThrow(() -> new PostException(BaseResponseStatus.POST_NOT_FOUND));
@@ -153,6 +162,14 @@ public class ParticipantService {
 
         // 6. 참여 여부 검증
         Participant existing = participantRepository.findByPostAndUser(post, user).orElse(null);
+
+        if (Boolean.FALSE.equals(participating) && existing == null) {
+            return UpdateParticipantResponse.message("참여가 취소되었습니다.");
+        }
+        if (Boolean.TRUE.equals(participating) && existing != null && (group == null || group.equals(existing.getGroup()))) {
+            return UpdateParticipantResponse.of(existing);
+        }
+        if (Boolean.FALSE.equals(participating)) group = null;
 
         // 7. 참여 정보 저장
         if (existing == null) {
@@ -231,7 +248,15 @@ public class ParticipantService {
         if (storedCode.isEmpty()) {
             throw new ParticipantException(BaseResponseStatus.ATTENDANCE_CODE_NOT_YET_CREATED);
         }
+        if (!LocalDateTime.now(java.time.ZoneOffset.UTC).isBefore(post.getDate().plusHours(4))) {
+            throw new ParticipantException(BaseResponseStatus.INVALID_ATTENDANCE_TIME);
+        }
+        String attemptKey = postId + "/" + user.getId();
+        if (attempts.asMap().getOrDefault(attemptKey, 0) >= 5) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.TOO_MANY_REQUESTS);
+        }
         if (!storedCode.get().equals(inputCode)) {
+            attempts.asMap().merge(attemptKey, 1, Integer::sum);
             throw new ParticipantException(BaseResponseStatus.INVALID_ATTENDANCE_CODE);
         }
 
@@ -482,7 +507,7 @@ public class ParticipantService {
     }
 
     private String generateAttendanceCode() {
-        return String.valueOf((int) (Math.random() * 900) + 100);
+        return String.valueOf(RANDOM.nextInt(900) + 100);
     }
 
     private void saveAttendanceCode(Post post, PostType postType, String code) {

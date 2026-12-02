@@ -7,7 +7,7 @@ public interface RunEnrollmentRepository extends JpaRepository<RunEnrollment, Lo
     List<Long> findQueuedMemberIds(Long postId, List<Long> members);
 
     @EntityGraph(attributePaths = "user")
-    @Query("select e from RunEnrollment e where e.postId = ?1 and (?2 is null or e.state = ?2) " +
+    @Query("select e from RunEnrollment e where e.postId = ?1 and e.user.status = RIKU.server.global.entity.BaseStatus.ACTIVE and (?2 is null or e.state = ?2) " +
             "and (?3 is null or e.id > ?3) order by e.id")
     List<RunEnrollment> nextEntries(Long postId, RunEnrollment.State state, Long after, Pageable page);
 
@@ -17,7 +17,7 @@ public interface RunEnrollmentRepository extends JpaRepository<RunEnrollment, Lo
     }
 
     @Query("select e.id as id, e.group as groupName from RunEnrollment e where e.postId = ?1 " +
-            "and (?2 is null or e.state = ?2) and (?3 is null or e.id > ?3) order by e.id")
+            "and e.user.status = RIKU.server.global.entity.BaseStatus.ACTIVE and (?2 is null or e.state = ?2) and (?3 is null or e.id > ?3) order by e.id")
     List<Candidate> candidates(Long postId, RunEnrollment.State state, Long after, Pageable page);
 
     @EntityGraph(attributePaths = "user")
