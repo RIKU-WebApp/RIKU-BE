@@ -35,7 +35,7 @@ public class DateTimeUtils {
     }
 
     public static LocalDateTime endOfDayUtc(LocalDate kstDate) {
-        return toUtcTime(kstDate.atTime(23, 59, 59).atZone(DEFAULT_ZONE));
+        return toUtcTime(kstDate.atTime(23, 59, 59, 999_999_000).atZone(DEFAULT_ZONE));
     }
 
     // UTC -> KST 변환

@@ -32,6 +32,10 @@ public interface UserRepository extends JpaRepository<User, Long> {
             "from User u where u.status = :status and u.id not in :excludedIds")
     List<RankingMember> findRankingMembers(@Param("status") BaseStatus status, @Param("excludedIds") Set<Long> excludedIds);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.id = :id")
+    Optional<User> findForUpdate(@Param("id") Long id);
+
     // 학번으로 조회
     Optional<User> findByStudentId(String studentId);
 

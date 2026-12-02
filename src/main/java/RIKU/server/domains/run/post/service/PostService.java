@@ -245,6 +245,7 @@ public class PostService {
         validatePostCreator(authMember, post);
 
         // 4. 게시글 취소 처리
+        validatePostIsOpen(post);
         post.updatePostStatus(PostStatus.CANCELED);
     }
 

@@ -106,10 +106,9 @@ public class UserService {
 
         // 4. 해당 월의 출석 현황 리스트
         LocalDate startDate = date.withDayOfMonth(1);
-        LocalDate endDate = startDate.plusMonths(1).minusDays(1);
 
-        LocalDateTime startDateTime = startDate.atStartOfDay();
-        LocalDateTime endDateTime = endDate.atTime(23, 59, 59);
+        LocalDateTime startDateTime = DateTimeUtils.startOfDayUtc(startDate);
+        LocalDateTime endDateTime = DateTimeUtils.startOfDayUtc(startDate.plusMonths(1));
 
         List<LocalDateTime> dateTimes = userPointRepository.findAttendanceDatesInMonth(user, PointType.ADD_ATTENDANCE, startDateTime, endDateTime);
         List<LocalDate> attendanceDates = dateTimes.stream()
@@ -177,7 +176,7 @@ public class UserService {
     @Transactional
     public void attendProfile(AuthMember authMember) {
         // 1. 유저 조회
-        User user = userRepository.findById(authMember.getId())
+        User user = userRepository.findForUpdate(authMember.getId())
                 .orElseThrow(() -> new UserException(BaseResponseStatus.USER_NOT_FOUND));
 
         // 2. UTC 기준 날짜로 변환
