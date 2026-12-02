@@ -54,7 +54,6 @@ import static RIKU.server.global.util.DateTimeUtils.*;
 @Service
 @Slf4j
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class PostService {
     private final RunWaitlist waitlist;
 
@@ -74,9 +73,11 @@ public class PostService {
     private final TrainingPostRepository trainingPostRepository;
     private final EventPostRepository eventPostRepository;
     private final S3Uploader s3Uploader;
+    private final org.springframework.transaction.PlatformTransactionManager transactions;
 
 
     // 러닝 타입별 게시글 리스트 조회
+    @Transactional(readOnly = true)
     public ReadPostListResponse getPostsByRunType(String runType) {
         // 1. runType에 해당하는 PostType 정의
         PostType postType;
@@ -103,18 +104,19 @@ public class PostService {
     }
 
     // 게시글 수정하기
-    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public void updatePost(AuthMember authMember, String runType, Long postId, UpdatePostRequest request) {
         MultipartFile cover = request.getPostImage();
         var files = request.getAttachments();
         boolean hasNewCover = cover != null && !cover.isEmpty();
-        PostRepository.MediaVersion editVersion = null;
+        final PostRepository.MediaVersion editVersion;
         if (hasNewCover || (files != null && !files.isEmpty())) {
             PostType expectedType;
             try { expectedType = PostType.valueOf(runType.toUpperCase(java.util.Locale.ROOT)); }
             catch (IllegalArgumentException invalid) { throw new PostException(BaseResponseStatus.INVALID_RUN_TYPE); }
             editVersion = postRepository.editableVersion(postId, authMember.getId(), PostStatus.NOW, expectedType)
                     .orElseThrow(() -> new PostException(BaseResponseStatus.UNAUTHORIZED_POST_ACCESS));
+        } else {
+            editVersion = null;
         }
         if (request.isClearAttachments() && files != null && !files.isEmpty()) {
             throw new PostException(BaseResponseStatus.INVALID_FIELD);
@@ -126,9 +128,40 @@ public class PostService {
                 if (!members.add(pacer.getPacerId())) throw new PostException(BaseResponseStatus.DUPLICATED_PACER);
             }
         }
-        String uploadedCover = hasNewCover ? uploadImage(cover, "postImg") : null;
-        List<String> uploadedFiles = request.isClearAttachments() ? List.of() : files == null ? null :
-                files.stream().map(file -> uploadImage(file, "attachmentImg")).toList();
+        var pending = new ArrayList<String>();
+        try {
+            String uploadedCover = hasNewCover ? uploadImage(cover, "postImg") : null;
+            if (uploadedCover != null) pending.add(uploadedCover);
+            List<String> uploadedFiles = request.isClearAttachments() || files != null ? new ArrayList<>() : null;
+            if (files != null) {
+                for (var file : files) {
+                    String url = uploadImage(file, "attachmentImg");
+                    pending.add(url);
+                    uploadedFiles.add(url);
+                }
+            }
+            var write = new org.springframework.transaction.support.TransactionTemplate(transactions);
+            write.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+            write.executeWithoutResult(status -> {
+                if (!pending.isEmpty()) {
+                    var uploads = List.copyOf(pending);
+                    org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                            new org.springframework.transaction.support.TransactionSynchronization() {
+                                @Override public void afterCompletion(int outcome) {
+                                    if (outcome == STATUS_ROLLED_BACK) uploads.forEach(s3Uploader::discardUnreferencedUpload);
+                                }
+                            });
+                    pending.clear();
+                }
+                applyPostUpdate(authMember, runType, postId, request, editVersion, uploadedCover, uploadedFiles);
+            });
+        } finally {
+            pending.forEach(s3Uploader::discardUnreferencedUpload);
+        }
+    }
+
+    private void applyPostUpdate(AuthMember authMember, String runType, Long postId, UpdatePostRequest request,
+                                 PostRepository.MediaVersion editVersion, String uploadedCover, List<String> uploadedFiles) {
         // 1. 게시글 조회
         Post post = postRepository.findForUpdate(postId)
                 .orElseThrow(() -> new PostException(BaseResponseStatus.POST_NOT_FOUND));
@@ -137,7 +170,7 @@ public class PostService {
             throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,
                     "사진을 올리는 동안 게시물이 변경되었습니다. 새로 확인해주세요.");
         }
-        if (cover != null || uploadedFiles != null) post.markMediaEdited();
+        if (request.getPostImage() != null || uploadedFiles != null) post.markMediaEdited();
         // 2. 게시글 작성자 검증
         validatePostCreator(authMember, post);
 
@@ -186,7 +219,7 @@ public class PostService {
         LocalDateTime date = request.getDate() != null ? request.getDate() : post.getDate();
         String content = request.getContent() != null ? request.getContent() : post.getContent();
         String postImageUrl = post.getPostImageUrl();
-        if (cover != null) {
+        if (request.getPostImage() != null) {
             s3Uploader.deleteFileByUrl(postImageUrl);
             postImageUrl = uploadedCover;
         }
@@ -284,6 +317,7 @@ public class PostService {
     }
 
     // 페이스 그룹 조회
+    @Transactional(readOnly = true)
     public List<ReadPaceGroupResponse> getPaceGroups(String runType, Long postId) {
         // 1. 게시글 조회
         Post post = postRepository.findById(postId)

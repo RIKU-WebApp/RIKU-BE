@@ -72,7 +72,7 @@
 | 66 | P2 | 서버가 허용하는 일부 그룹명을 다르게 전송한다 | 그룹명을 URL 쿼리 파라미터로 인코딩해 공백과 예약 문자를 보존한다. | [NewTrainingUser.tsx](https://github.com/RIKU-WebApp/RIKU-FE/pull/61/files) |
 | 67 | P3 | 피드백 링크에서 로그인하면 열려던 화면으로 돌아오지 않는다 | 피드백을 로그인 후 복귀할 수 있는 내부 경로로 인정한다. | [useLoginPage.ts](https://github.com/RIKU-WebApp/RIKU-FE/pull/61/files) |
 | 68 | P2 | CI에서 검증한 배포 스크립트와 서버가 실행하는 버전의 일치를 확인하지 않는다 | CI에서 계산한 배포 스크립트 SHA-256을 SSM에 전달해 서버 실행 직전에 대조한다. | [run-command.py](../../deploy/run-command.py) |
-| 69 | P2 | S3 지연이 같은 러닝의 신청과 출석을 함께 기다리게 한다 | 이미지 입력을 검사하고 업로드를 준비한 뒤 게시글 쓰기 잠금을 얻는다. 업로드 중 게시글이 바뀌면 409로 중단한다. | [PostService.java](../../src/main/java/RIKU/server/domains/run/post/service/PostService.java) |
+| 69 | P2 | S3 지연이 같은 러닝의 신청과 출석을 함께 기다리게 한다 | DB 트랜잭션 밖에서 업로드를 마친 뒤 게시글 쓰기 잠금을 얻는다. 업로드 중 게시글이 바뀌면 409로 중단한다. | [PostService.java](../../src/main/java/RIKU/server/domains/run/post/service/PostService.java) |
 | 70 | P3 | 프로필과 순위에서 숨길 회원이 DB 내부 일련번호로 고정돼 있다 | 고정 회원 ID 조건을 DB 정책 필드로 교체하고 기존 예외는 최초 마이그레이션에 한해 옮긴다. | [release-integrity.sql](../../src/main/resources/db/release-integrity.sql) |
 | 71 | P3 | 여러 종류의 런에서 제목과 장소의 API 길이와 DB 길이가 다르다 | 런 종류별 생성과 편집에 제목 150자, 장소 200자 상한을 적용한다. | [UpdatePostRequest.java](../../src/main/java/RIKU/server/domains/run/post/dto/request/UpdatePostRequest.java) |
 
@@ -86,8 +86,10 @@
 
 ## 검증 환경과 결과
 
-- 백엔드는 Java 17, H2와 폐기 가능한 MySQL 8.0.36을 사용했다. Java 테스트 160건 가운데 기본 실행에서 MySQL 전용 1건을 제외한 159건이 통과했고, MySQL 전용 검사도 별도 실행에서 통과했다.
+- 백엔드는 Java 17, H2와 폐기 가능한 MySQL 8.0.36을 사용했다. Java 테스트 161건 가운데 기본 실행에서 MySQL 전용 1건을 제외한 160건이 통과했고, MySQL 전용 검사도 별도 실행에서 통과했다.
 - 기존 인수 실패 6건은 마감 후 취소, 취소 후 정산, 출석 완료자 취소, 한국 날짜의 월 경계, 일일 동시 적립, 홈의 과거 미마감 런이다. 별도로 잘못된 편집을 포함한 마감의 전체 롤백과 오래된 명단의 409 충돌을 검사했다.
 - 1,001명 대기열에서 기존 응답 136,435바이트, 첫 50명과 전체 집계 응답 7,091바이트였다. SQL은 각각 4회와 8회였다. 신청 쓰기 트랜잭션 안에서 전체 명단을 조회하는 경로는 새 클라이언트에서 제거했다.
-- 실제 MySQL 실행 계획에서 회원, 적립 종류, 시각 조회는 ix_point_daily 인덱스를 사용했다. MySQL 검사는 배지 증분 처리의 롤백과 재시도, 신규 DDL 두 차례 적용, 중복 시 차단, 원장 보정 재실행까지 포함한다.
+- 실제 MySQL 실행 계획에서 회원, 적립 종류, 시각 조회는 ix_point_daily 인덱스를 사용했다. 기간 집계는 ix_point_period를 사용했다. MySQL 검사는 배지 증분 처리의 롤백과 재시도, 신규 DDL 두 차례 적용, 중복 시 차단, 원장 보정 재실행까지 포함한다.
+- 지연된 사진 업로드 대역이 응답을 기다리는 동안 다른 트랜잭션에서 같은 글의 마감을 완료했다. 늦게 도착한 사진 변경은 409로 거절하고 새 파일을 정리하는 것을 검사했다.
+- 프론트는 Node 22에서 모듈 테스트 13건과 실제 앱의 로그인 화면 이동 1건을 실행했다. 배포 스크립트는 운영 접속 없이 Linux 모의 검사 13건을 실행했다.
 - 운영 데이터 조회, 클라우드 인프라 변경, 운영 배포는 이번 검증에 포함하지 않았다.

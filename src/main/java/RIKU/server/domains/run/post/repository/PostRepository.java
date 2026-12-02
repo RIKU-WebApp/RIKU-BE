@@ -19,6 +19,7 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     interface MediaVersion { Long getId(); LocalDateTime getStamp(); }
 
     @Query("select p.id as id, p.updatedAt as stamp from Post p where p.id=:id and p.postCreator.id=:creator and p.postStatus=:status and p.postType=:type")
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
     Optional<MediaVersion> editableVersion(Long id, Long creator, PostStatus status, PostType type);
 
     record SharePreview(String title, LocalDateTime date, String location, String postImageUrl) {}

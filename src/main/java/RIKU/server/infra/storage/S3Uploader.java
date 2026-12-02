@@ -32,21 +32,31 @@ public class S3Uploader {
     }
 
     public void deleteFileByUrl(String url) {
-        if (url == null) return;
+        String key = ownedKey(url);
+        if (key != null) registerCleanup(key, TransactionSynchronization.STATUS_COMMITTED);
+    }
+
+    public void discardUnreferencedUpload(String url) {
+        String key = ownedKey(url);
+        if (key != null) delete(key);
+    }
+
+    private String ownedKey(String url) {
+        if (url == null) return null;
         URI stored;
         try { stored = URI.create(url); }
-        catch (IllegalArgumentException invalidLegacyUrl) { return; }
-        if (!"https".equalsIgnoreCase(stored.getScheme()) || stored.getHost() == null) return;
+        catch (IllegalArgumentException invalidLegacyUrl) { return null; }
+        if (!"https".equalsIgnoreCase(stored.getScheme()) || stored.getHost() == null) return null;
         var expected = client.utilities().getUrl(b -> b.bucket(bucket).key("key"));
         String pathPrefix = expected.getPath().substring(0, expected.getPath().length() - 3);
         if ((bucket + ".s3.amazonaws.com").equalsIgnoreCase(stored.getHost())) {
             pathPrefix = "/";
         } else if (!expected.getHost().equalsIgnoreCase(stored.getHost())) {
-            return;
+            return null;
         }
-        if (!stored.getPath().startsWith(pathPrefix)) return;
+        if (!stored.getPath().startsWith(pathPrefix)) return null;
         String key = stored.getPath().substring(pathPrefix.length());
-        if (key.startsWith(basePrefix.replaceAll("/+$", "") + "/")) registerCleanup(key, TransactionSynchronization.STATUS_COMMITTED);
+        return key.startsWith(basePrefix.replaceAll("/+$", "") + "/") ? key : null;
     }
 
     private void registerCleanup(String key, int outcome) {

@@ -151,6 +151,41 @@ class ReleaseBusinessRulesTest {
         } finally { pool.shutdownNow(); }
     }
 
+    @org.springframework.boot.test.mock.mockito.MockBean RIKU.server.infra.storage.S3Uploader storage;
+
+    @Test void slowUploadAllowsClosingAndDiscardsTheObsoleteCover() throws Exception {
+        var creator = member();
+        var run = post(creator, PostType.EVENT, "Slow cover", LocalDateTime.now(ZoneOffset.UTC).minusHours(1));
+        var request = new RIKU.server.domains.run.post.dto.request.UpdatePostRequest();
+        var cover = new org.springframework.mock.web.MockMultipartFile("postImage", new byte[]{1, 2});
+        request.setPostImage(cover);
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        org.mockito.Mockito.when(storage.upload(cover, "postImg")).thenAnswer(invocation -> {
+            assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+            entered.countDown();
+            assertTrue(release.await(10, java.util.concurrent.TimeUnit.SECONDS));
+            return "https://media.example.test/new-cover";
+        });
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var edit = pool.submit(() -> runs.updatePost(actor(creator), "event", run.getId(), request));
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            pool.submit(() -> attendance.closeRun("event", run.getId(), actor(creator)))
+                    .get(5, java.util.concurrent.TimeUnit.SECONDS);
+            release.countDown();
+            var rejected = assertThrows(java.util.concurrent.ExecutionException.class,
+                    () -> edit.get(5, java.util.concurrent.TimeUnit.SECONDS));
+            assertInstanceOf(ResponseStatusException.class, rejected.getCause());
+            assertEquals(409, ((ResponseStatusException) rejected.getCause()).getStatusCode().value());
+            org.mockito.Mockito.verify(storage).discardUnreferencedUpload("https://media.example.test/new-cover");
+            assertNull(posts.findById(run.getId()).orElseThrow().getPostImageUrl());
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+    }
+
     @Test void staleAttendanceConflictKeepsRunOpenAndAwardsNoPoints() {
         User owner = member(), runner = member();
         Post run = post(owner, PostType.EVENT, "Conflict", LocalDateTime.now(ZoneOffset.UTC).minusHours(1));
