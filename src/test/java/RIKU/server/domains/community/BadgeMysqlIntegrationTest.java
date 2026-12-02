@@ -33,7 +33,7 @@ class BadgeMysqlIntegrationTest {
         var mapper=new ObjectMapper();
         assertFalse(new BadgeStorage(db,false,true).installed());
         assertThrows(IllegalStateException.class,()->new BadgeStorage(db,true,true));
-        for(String ddl:List.of("users(user_id BIGINT PRIMARY KEY,status VARCHAR(16))",
+        for(String ddl:List.of("users(user_id BIGINT PRIMARY KEY,status VARCHAR(16),ranking_excluded boolean default false)",
                 "post(post_id BIGINT PRIMARY KEY,user_id BIGINT,post_type VARCHAR(16),date DATETIME,status VARCHAR(16),post_status VARCHAR(16))",
                 "participant(post_id BIGINT,user_id BIGINT,participant_group VARCHAR(4),participant_status VARCHAR(16))",
                 "pacer(post_id BIGINT,user_id BIGINT,pacer_group VARCHAR(4),distance VARCHAR(30))","run_recruitment_group(post_id BIGINT,group_name VARCHAR(4),distance_km DECIMAL(7,2))",
@@ -50,7 +50,7 @@ class BadgeMysqlIntegrationTest {
         var ranks=new RankHonors(db,env,LocalDate.of(2026,3,2),on);
         var pausedRanks=new RankHonors(db,env,LocalDate.of(2026,3,2),off);
         tx.executeWithoutResult(ignored->{
-            for(int i=100;i<=121;i++)db.update("INSERT INTO users VALUES(?,?)",i,i==121?"INACTIVE":"ACTIVE");
+            for(int i=100;i<=121;i++)db.update("INSERT INTO users(user_id,status) VALUES(?,?)",i,i==121?"INACTIVE":"ACTIVE");
             for(int i=0;i<100;i++){
                 var d=LocalDate.of(2024,1,6).plusWeeks(i);
                 db.update("INSERT INTO post VALUES(?,100,?,?,'ACTIVE','CLOSED')",i,List.of("REGULAR","FLASH","TRAINING","EVENT").get(i%4),d);
@@ -253,7 +253,7 @@ class BadgeMysqlIntegrationTest {
                 .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
         // January through June 2023 KST. Only June has points for the test member.
         var cutoff = java.time.LocalDateTime.of(2023, 6, 30, 15, 0);
-        for (int i = 900; i <= 920; i++) db.update("INSERT INTO users VALUES (?,'ACTIVE')", i);
+        for (int i = 900; i <= 920; i++) db.update("INSERT INTO users(user_id,status) VALUES (?,'ACTIVE')", i);
         for (int month = 1; month <= 6; month++) {
             for (int i = 901; i <= 920; i++) {
                 db.update("INSERT INTO user_point VALUES(?,10,'TEST',?)", i, LocalDate.of(2023,month,2));

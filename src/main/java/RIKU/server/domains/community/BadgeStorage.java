@@ -36,6 +36,7 @@ public class BadgeStorage {
                 throw new IllegalStateException("Install deploy/sql/automatic-badge-grant.mysql.sql before enabling automatic badges.");
             db.queryForObject("SELECT job_name FROM badge_job_lock WHERE job_name='catalog'",String.class);
             for(String projection: new String[]{"user_id,badge_code,badge_name,badge_rule,badge_source,granted_at FROM automatic_badge_grant",
+                    "user_id,badge_code,achieved_on FROM badge_activity_date",
                     "kind,starts_on,ends_before,settled FROM rank_honor_period",
                     "kind,starts_on,user_id,place_no FROM rank_honor","user_id,personal_km,had_certificate FROM badge_record_peak"})
                 db.queryForList("SELECT "+projection+" WHERE 1=0");

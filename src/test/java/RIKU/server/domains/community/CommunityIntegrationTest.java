@@ -56,7 +56,9 @@ class CommunityIntegrationTest {
         mvc.perform(get(path+"/image").header("Authorization",token(member))).andExpect(status().isNotFound());
     }
     @Test void distanceBelongsToTheCertificateAndDoesNotCreditMileage() throws Exception {
-        var image = new org.springframework.mock.web.MockMultipartFile("image","run.jpg","image/jpeg",new byte[]{-1,-40,-1,0});
+        var encoded = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(2, 2, java.awt.image.BufferedImage.TYPE_INT_RGB), "jpeg", encoded);
+        var image = new org.springframework.mock.web.MockMultipartFile("image", "run.jpg", "image/jpeg", encoded.toByteArray());
         for (String title : List.of("일감호", "다른 디자인")) {
             mvc.perform(multipart("/user/certificates").file(image).param("title",title).param("date","2026-01-02")
                     .param("distanceKm","5.25").header("Authorization",token(member))).andExpect(status().isOk());
@@ -195,6 +197,9 @@ class CommunityIntegrationTest {
                 java.time.LocalDateTime.now(java.time.ZoneOffset.UTC).plusDays(1),"안내",2,
                 List.of(new RIKU.server.domains.run.recruitment.RecruitmentRequest.Group("A","6:30",BigDecimal.valueOf(5)))));
         runs.join(id,other,RIKU.server.domains.run.recruitment.RunEnrollment.Role.RUNNER,"A");
+        var started = posts.findById(id).orElseThrow();
+        started.updatePost(started.getTitle(), started.getLocation(), java.time.LocalDateTime.now(java.time.ZoneOffset.UTC).minusHours(1),
+                started.getContent(), started.getPostImageUrl());
         String body=mapper.writeValueAsString(List.of(Map.of("userId",other.getId(),"isAttend",true)));
         mvc.perform(patch("/run/regular/post/"+id+"/manual-attendance").header("Authorization",token(member))
                 .contentType("application/json").content(body)).andExpect(status().isForbidden());

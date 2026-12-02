@@ -103,7 +103,7 @@ public class CommunityService {
     }
     @Transactional public void award(AuthMember actor,Long id,CommunityController.AwardRequest r) {
         admin(actor);
-        if(!users.existsById(id)) throw new ResponseStatusException(NOT_FOUND,"회원을 찾을 수 없습니다.");
+        if(users.findForUpdate(id).isEmpty()) throw new ResponseStatusException(NOT_FOUND,"회원을 찾을 수 없습니다.");
         if(awards.existsByUserIdAndName(id,r.name().trim())) throw new ResponseStatusException(CONFLICT,"이미 수여한 배지입니다.");
         awards.save(new BadgeAward(id,r.name().trim(),r.description(),actor.getId()));
     }
