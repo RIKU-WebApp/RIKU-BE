@@ -54,12 +54,16 @@ public class CommunityService {
         return new MyActivity(legacy.verifiedKm(),legacy.personalKm(),
                 legacy.badges().stream().filter(b -> b.source().equals("ADMIN")).toList(),legacy.records());
     }
+    public List<PersonalRunRecord> recordsBefore(Long id, java.time.LocalDate date, Long before) {
+        return records.before(id, date, before, PageRequest.of(0, 50));
+    }
+
     public MyActivity activity(Long id) {
         return activity(id,false);
     }
     private MyActivity activity(Long id,boolean ledger) {
-        var personal=records.findByUserIdOrderByDateDescIdDesc(id);
-        BigDecimal personalKm=personal.stream().map(PersonalRunRecord::getDistanceKm).reduce(BigDecimal.ZERO,BigDecimal::add);
+        var personal=records.findByUserIdOrderByDateDescIdDesc(id, PageRequest.of(0, 50));
+        BigDecimal personalKm=records.totalDistance(id);
         if(ledger) {
             var badges=new ArrayList<>(automatic.grants(id));
             addManualAwards(id,badges);

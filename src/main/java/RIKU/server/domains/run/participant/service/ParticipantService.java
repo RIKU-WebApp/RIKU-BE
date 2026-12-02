@@ -164,6 +164,7 @@ public class ParticipantService {
         Participant existing = participantRepository.findByPostAndUser(post, user).orElse(null);
 
         if (Boolean.FALSE.equals(participating) && existing == null) {
+            if (postType != PostType.REGULAR) waitlist.removeWaitingMember(postId, user.getId());
             return UpdateParticipantResponse.message("참여가 취소되었습니다.");
         }
         if (Boolean.TRUE.equals(participating) && existing != null && (group == null || group.equals(existing.getGroup()))) {
@@ -339,6 +340,9 @@ public class ParticipantService {
                 changedPoints.add(savePoint(post.getPostCreator(), 7, "번개런 생성", PointType.ADD_FLASH_CREATE, post));
             }
         }
+        var badgeMembers = participants.stream().map(row -> row.getUser().getId()).collect(Collectors.toSet());
+        badgeMembers.add(post.getPostCreator().getId());
+        events.publishEvent(new RIKU.server.domains.community.BadgeMembersChanged(badgeMembers));
         if (!changedPoints.isEmpty()) events.publishEvent(RankingChanged.points(changedPoints));
     }
 
@@ -373,6 +377,7 @@ public class ParticipantService {
             // Repeated IDs retain sequential updates and lifecycle callbacks.
             if (!processed.add(request.getUserId())) participantRepository.flush();
             Participant participant = requiredParticipant(byUser, request.getUserId());
+            validatePreviousAttendance(participant, request);
 
             if (request.getIsAttend()) {
                 participant.updateParticipantStatus(ParticipantStatus.ATTENDED);
@@ -411,6 +416,7 @@ public class ParticipantService {
             // Flush a preceding deletion before an IDENTITY insert for the same (user, post).
             if (!processed.add(request.getUserId())) participantRepository.flush();
             Participant participant = requiredParticipant(byUser, request.getUserId());
+            validatePreviousAttendance(participant, request);
 
             boolean attend = Boolean.TRUE.equals(request.getIsAttend());
             boolean isCreator = participant.getUser().getId().equals(post.getPostCreator().getId());
@@ -455,10 +461,22 @@ public class ParticipantService {
                 changedPoints.addAll(awarded);
             }
         }
+        var badgeMembers = new HashSet<>(userIds);
+        badgeMembers.add(post.getPostCreator().getId());
+        events.publishEvent(new RIKU.server.domains.community.BadgeMembersChanged(badgeMembers));
         if (!changedPoints.isEmpty()) events.publishEvent(RankingChanged.points(changedPoints));
     }
 
+    private void validatePreviousAttendance(Participant participant, ManualAttendParticipantRequest request) {
+        if (request.getPreviouslyAttended() != null &&
+                request.getPreviouslyAttended() != (participant.getParticipantStatus() == ParticipantStatus.ATTENDED)) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,
+                    "다른 화면에서 출석을 변경했습니다. 명단을 새로 확인해주세요.");
+        }
+    }
+
     private Map<Long, List<Participant>> loadParticipants(Long postId, List<ManualAttendParticipantRequest> requests) {
+        if (requests == null || requests.stream().anyMatch(java.util.Objects::isNull)) throw new ParticipantException(BaseResponseStatus.INVALID_FIELD);
         if (requests.isEmpty()) return Map.of();
         List<Long> userIds = requests.stream().map(ManualAttendParticipantRequest::getUserId).distinct().toList();
         return participantRepository.findByPostIdAndUserIdIn(postId, userIds).stream()

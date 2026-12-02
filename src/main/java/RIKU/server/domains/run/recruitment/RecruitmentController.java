@@ -26,13 +26,26 @@ public class RecruitmentController {
     BaseResponse<RecruitmentService.Summary> read(@PathVariable Long id,@AuthenticationPrincipal AuthMember user) {
         return new BaseResponse<>(service.read(id,user));
     }
+    @GetMapping("/post/{id}/recruitment/overview")
+    BaseResponse<RecruitmentService.Overview> overview(@PathVariable Long id, @AuthenticationPrincipal AuthMember user) {
+        return new BaseResponse<>(service.overview(id, user));
+    }
+
+    @GetMapping("/post/{id}/recruitment/waiting")
+    BaseResponse<RecruitmentService.WaitingPage> waiting(@PathVariable Long id, @RequestParam @Positive long after) {
+        return new BaseResponse<>(service.readWaiting(id, after));
+    }
+
     public record JoinRequest(@NotNull RunEnrollment.Role role,@NotBlank String group) {}
     @PutMapping("/post/{id}/enrollment")
-    BaseResponse<RecruitmentService.Summary> join(@PathVariable Long id,@AuthenticationPrincipal AuthMember user,@Valid @RequestBody JoinRequest request) {
-        return new BaseResponse<>(service.join(id,user,request.role(),request.group()));
+    BaseResponse<?> join(@PathVariable Long id,@AuthenticationPrincipal AuthMember user,@Valid @RequestBody JoinRequest request,
+            @RequestParam(defaultValue="false") boolean compact) {
+        service.enroll(id,user,request.role(),request.group());
+        return compact ? new BaseResponse<>(true) : new BaseResponse<>(service.read(id,user));
     }
     @DeleteMapping("/post/{id}/enrollment")
-    BaseResponse<RecruitmentService.Summary> cancel(@PathVariable Long id,@AuthenticationPrincipal AuthMember user) {
-        return new BaseResponse<>(service.cancel(id,user));
+    BaseResponse<?> cancel(@PathVariable Long id,@AuthenticationPrincipal AuthMember user, @RequestParam(defaultValue="false") boolean compact) {
+        service.withdraw(id,user);
+        return compact ? new BaseResponse<>(true) : new BaseResponse<>(service.read(id,user));
     }
 }

@@ -18,6 +18,13 @@ public class RunWaitlistController {
         return new BaseResponse<>(waitlist.read(type, id, member.getId()));
     }
 
+    @GetMapping("/page")
+    public BaseResponse<RunWaitlist.QueuePage> page(@PathVariable String type, @PathVariable Long id,
+            @AuthenticationPrincipal AuthMember member,
+            @org.springframework.web.bind.annotation.RequestParam(required=false) @jakarta.validation.constraints.Positive Long after) {
+        return new BaseResponse<>(waitlist.page(type, id, member.getId(), after));
+    }
+
     @DeleteMapping("/me")
     public BaseResponse<Boolean> leave(@PathVariable String type, @PathVariable Long id,
             @AuthenticationPrincipal AuthMember member) {

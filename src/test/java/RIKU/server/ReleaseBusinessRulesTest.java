@@ -43,6 +43,7 @@ class ReleaseBusinessRulesTest {
     @Autowired PostService runs;
     @Autowired UserService profiles;
     @Autowired HomeService home;
+    @Autowired RIKU.server.domains.admin.service.AdminService adminService;
     @Autowired JdbcTemplate db;
 
     private User member() {
@@ -116,6 +117,51 @@ class ReleaseBusinessRulesTest {
         assertEquals(PostStatus.NOW, posts.findById(run.getId()).orElseThrow().getPostStatus());
         assertEquals(RIKU.server.domains.run.participant.entity.ParticipantStatus.PENDING,
                 roster.findByPostAndUser(run, runner).orElseThrow().getParticipantStatus());
+        assertFalse(points.existsByUserIdAndPostId(runner.getId(), run.getId()));
+    }
+
+    @Test void concurrentAdminDemotionsRetainOneActiveAdministrator() throws Exception {
+        User first = member(), second = member();
+        for (var user : List.of(first, second)) {
+            user.updateUserRole(UserRole.ADMIN);
+            users.saveAndFlush(user);
+        }
+        var start = new java.util.concurrent.CyclicBarrier(2);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var futures = List.of(first, second).stream().map(user -> pool.submit(() -> {
+                var actor = AuthMember.builder().id(user.getId()).username(user.getStudentId()).status(user.getStatus())
+                        .authorities(AuthorityUtils.createAuthorityList(UserRole.ADMIN.getRole())).build();
+                var request = new com.fasterxml.jackson.databind.ObjectMapper().convertValue(
+                        java.util.Map.of("studentId", user.getStudentId(), "userRole", "MEMBER"),
+                        RIKU.server.domains.admin.dto.request.UpdateUsersRequest.class);
+                start.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                try {
+                    adminService.updateUsers(actor, List.of(request));
+                    return true;
+                } catch (ResponseStatusException conflict) {
+                    assertEquals(409, conflict.getStatusCode().value());
+                    return false;
+                }
+            })).toList();
+            int changed = 0;
+            for (var result : futures) if (result.get(10, java.util.concurrent.TimeUnit.SECONDS)) changed++;
+            assertEquals(1, changed);
+            assertEquals(1, users.countActiveAdmins());
+        } finally { pool.shutdownNow(); }
+    }
+
+    @Test void staleAttendanceConflictKeepsRunOpenAndAwardsNoPoints() {
+        User owner = member(), runner = member();
+        Post run = post(owner, PostType.EVENT, "Conflict", LocalDateTime.now(ZoneOffset.UTC).minusHours(1));
+        attended(run, runner);
+        var edit = new com.fasterxml.jackson.databind.ObjectMapper().convertValue(
+                java.util.Map.of("userId", runner.getId(), "isAttend", true, "previouslyAttended", false),
+                RIKU.server.domains.run.participant.dto.request.ManualAttendParticipantRequest.class);
+        var conflict = assertThrows(ResponseStatusException.class,
+                () -> attendance.closeWithAttendance("event", run.getId(), actor(owner), List.of(edit)));
+        assertEquals(409, conflict.getStatusCode().value());
+        assertEquals(PostStatus.NOW, posts.findById(run.getId()).orElseThrow().getPostStatus());
         assertFalse(points.existsByUserIdAndPostId(runner.getId(), run.getId()));
     }
 

@@ -16,7 +16,8 @@ interface RunCertificateRepository extends JpaRepository<RunCertificate, Long> {
         LocalDate getDate();
         java.math.BigDecimal getDistanceKm();
     }
-    List<Summary> findByUserIdOrderByIdDesc(Long userId);
+    List<Summary> findByUserIdAndIdLessThanOrderByIdDesc(Long userId, Long before, org.springframework.data.domain.Pageable page);
+    long countByUserId(Long userId);
 
     @Query("select c.image from RunCertificate c where c.id = :id and c.userId = :userId")
     Optional<byte[]> findImage(Long id, Long userId);

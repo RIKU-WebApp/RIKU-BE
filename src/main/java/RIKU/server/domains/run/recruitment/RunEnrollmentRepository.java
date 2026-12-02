@@ -35,10 +35,14 @@ public interface RunEnrollmentRepository extends JpaRepository<RunEnrollment, Lo
             "from RunEnrollment e where e.postId = ?1 order by e.id")
     List<RosterRow> findRoster(Long postId);
 
+    @Query("select count(e) from RunEnrollment e where e.postId=?1 and e.state=WAITLISTED and e.user.status=RIKU.server.global.entity.BaseStatus.ACTIVE and e.id<=?2")
+    long waitingThrough(Long postId, Long id);
+
     // Java treats case, accents and trailing spaces as significant in a group name.
     @Query(value = """
-            select group_name as name, count(*) as used from run_enrollment
-            where post_id = ?1 and (?2 is null or state = ?2)
+            select e.group_name as name, count(*) as used from run_enrollment e
+            where e.post_id = ?1 and (?2 is null or e.state = ?2)
+              and (e.state <> 'WAITLISTED' or exists(select 1 from users u where u.user_id=e.user_id and u.status='ACTIVE'))
             group by group_name, cast(group_name as binary) order by min(id)
             """, nativeQuery = true)
     List<GroupOccupancy> countOccupiedGroups(Long postId, String state);

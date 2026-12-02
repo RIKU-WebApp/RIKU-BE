@@ -216,6 +216,37 @@ class RecruitmentIntegrationTest {
         }
     }
 
+    @Test void thousandMemberWaitlistBoundsTheFirstPageAndKeepsSignupCounts() throws Exception {
+        Long id = run(1);
+        var newcomer = user(UserRole.NEW_MEMBER);
+        service.enroll(id, newcomer, RUNNER, "A");
+        new TransactionTemplate(manager).executeWithoutResult(tx -> {
+            for (int i = 0; i < 1001; i++) {
+                var member = user(UserRole.NEW_MEMBER);
+                enrollmentRows.save(new RunEnrollment(id, users.getReferenceById(member.getId()), RUNNER, "A",
+                        RunEnrollment.State.WAITLISTED));
+            }
+        });
+        var stats = entityManagerFactory.unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        stats.clear();
+        var full = service.read(id, newcomer);
+        long fullQueries = stats.getPrepareStatementCount();
+        stats.clear();
+        var page = service.overview(id, newcomer);
+        long pageQueries = stats.getPrepareStatementCount();
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        int fullBytes = json.writeValueAsBytes(full).length;
+        int pageBytes = json.writeValueAsBytes(page).length;
+        assertEquals(1001, full.waiting().size());
+        assertEquals(50, page.queue().waiting().size());
+        assertEquals(1001, page.queued().get(0).getUsed());
+        assertEquals(newcomer.getId(), page.mine().userId());
+        assertTrue(pageBytes * 10 < fullBytes);
+        assertTrue(pageQueries <= 9, "Page query count " + pageQueries);
+        System.out.printf("ROSTER_1001 legacyQueries=%d pageQueries=%d legacyBytes=%d pageBytes=%d%n",
+                fullQueries, pageQueries, fullBytes, pageBytes);
+    }
+
     @Test void rosterReadsNamesAndAttendanceWithoutLoadingEveryMember() {
         Long id = run(1);
         var first = user(UserRole.MEMBER);
@@ -408,6 +439,14 @@ class RecruitmentIntegrationTest {
             assertEquals(List.of(a.getId(), next.getId()), roster.confirmed().stream()
                     .map(RecruitmentService.Entry::userId).toList());
             assertEquals(66, roster.waiting().size());
+            var overview = service.overview(id, later);
+            assertEquals(66, overview.mine().waitingNumber());
+            assertEquals(50, overview.queue().waiting().size());
+            var remaining = service.readWaiting(id, overview.queue().next());
+            assertEquals(16, remaining.waiting().size());
+            assertEquals(51, remaining.waiting().get(0).waitingNumber());
+            assertEquals(later.getId(), remaining.waiting().get(15).userId());
+            assertNull(remaining.next());
             assertEquals(later.getId(), roster.waiting().get(65).userId());
         } finally {
             pool.shutdownNow();

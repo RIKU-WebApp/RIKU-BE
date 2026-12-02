@@ -33,6 +33,10 @@ public class CommunityController {
     public BaseResponse<?> badgeDisplay(@AuthenticationPrincipal AuthMember actor, @RequestBody BadgeShowcase.Selection selection) {
         return new BaseResponse<>(showcase.save(actor.getId(), selection));
     }
+    @GetMapping("/user/records")
+    public BaseResponse<?> records(@AuthenticationPrincipal AuthMember actor, @RequestParam LocalDate date, @RequestParam Long before) {
+        return new BaseResponse<>(service.recordsBefore(actor.getId(), date, before));
+    }
     @PostMapping("/user/records")
     public BaseResponse<?> record(@AuthenticationPrincipal AuthMember actor,@Valid @RequestBody RecordRequest request) { return new BaseResponse<>(service.record(actor,request)); }
     @DeleteMapping("/user/records/{id}")
