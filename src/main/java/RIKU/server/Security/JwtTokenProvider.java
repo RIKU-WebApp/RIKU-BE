@@ -7,6 +7,8 @@ import RIKU.server.global.response.BaseResponseStatus;
 import RIKU.server.global.exception.CustomJwtException;
 import RIKU.server.domains.user.exception.UserException;
 import io.jsonwebtoken.*;
+import RIKU.server.domains.auth.session.RefreshSession;
+import RIKU.server.domains.auth.session.RefreshSessions;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
 import io.jsonwebtoken.security.SignatureException;
