@@ -94,7 +94,15 @@ public class RankHonors {
     }
     List<Winner> podium(Period period) {
         return db.query(podiumSql,(rs,n)->new Winner(rs.getLong(1),rs.getInt(2)), utcStart(period.start()),utcStart(period.endExclusive()),
-                period.kind().equals("MONTH")?20:1);
+                excludesAutumnOrganizers(period),period.kind().equals("MONTH")?20:1);
+    }
+    // Eligibility follows the award period, not the day the delayed job executes.
+    // Only the three approved accounts are excluded; UI hiding is a separate policy.
+    private static boolean excludesAutumnOrganizers(Period period) {
+        return period.kind().equals("SEMESTER") && period.start().equals(LocalDate.of(2026,8,31))
+                || period.kind().equals("MONTH")
+                && !period.start().isBefore(LocalDate.of(2026,9,1))
+                && period.start().isBefore(LocalDate.of(2027,1,1));
     }
     private static LocalDateTime utcStart(LocalDate date) {return date.atStartOfDay(SEOUL).withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();}
 
