@@ -298,6 +298,24 @@ class BadgeMysqlIntegrationTest {
         }
         assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM run_point_period_repair WHERE original_created_at='2025-02-01' AND run_at='2025-01-01'", Integer.class));
         assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM user_point WHERE post_id=105 AND created_at='2025-01-01'", Integer.class));
+        tx.executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            for (int id=10000;id<10020;id++) {
+                db.update("INSERT INTO users(user_id,status) VALUES(?,'ACTIVE')",id);
+                for (String date:List.of("2026-12-10","2027-01-10"))
+                    db.update("INSERT INTO user_point(user_id,point,created_at) VALUES(?,?,?)",id,1000000-id,date);
+            }
+            for (int id:List.of(231,331,412)) {
+                db.update("INSERT INTO users(user_id,status) VALUES(?,'ACTIVE') ON DUPLICATE KEY UPDATE status='ACTIVE'",id);
+                for (String date:List.of("2026-12-10","2027-01-10"))
+                    db.update("INSERT INTO user_point(user_id,point,created_at) VALUES(?,?,?)",id,2000000+id,date);
+            }
+            var decemberWinners=List.of(new RankHonors.Winner(10000,1),new RankHonors.Winner(10001,2),new RankHonors.Winner(10002,3));
+            assertEquals(decemberWinners,ranks.podium(new RankHonors.Period("MONTH",LocalDate.of(2026,12,1),LocalDate.of(2027,1,1))));
+            assertEquals(decemberWinners,ranks.podium(new RankHonors.Period("SEMESTER",LocalDate.of(2026,8,31),LocalDate.of(2026,12,18))));
+            assertEquals(List.of(new RankHonors.Winner(412,1),new RankHonors.Winner(331,2),new RankHonors.Winner(231,3)),
+                    ranks.podium(new RankHonors.Period("MONTH",LocalDate.of(2027,1,1),LocalDate.of(2027,2,1))));
+        });
     }
 
     private void compareMemberMonthAfterCorrections(JdbcTemplate db) throws Exception {
