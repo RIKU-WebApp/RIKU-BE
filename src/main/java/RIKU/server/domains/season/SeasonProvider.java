@@ -17,4 +17,9 @@ public class SeasonProvider {
         return DateTimeUtils.startOfDayUtc(seasonStartDate);
     }
 
+    public LocalDateTime seasonEndUtc() {
+        var end = SemesterCalendar.endExclusive(seasonStartDate, null);
+        return end == null ? null : DateTimeUtils.startOfDayUtc(end);
+    }
+
 }

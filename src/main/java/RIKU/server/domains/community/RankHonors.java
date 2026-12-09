@@ -1,6 +1,7 @@
 package RIKU.server.domains.community;
 
 import RIKU.server.security.AuthMember;
+import RIKU.server.domains.season.SemesterCalendar;
 import RIKU.server.global.response.BaseResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.env.Environment;
@@ -86,8 +87,11 @@ public class RankHonors {
         var calendar=storage.hasCalendar()
                 ? db.query("SELECT starts_on FROM badge_semester_start WHERE starts_on<>? ORDER BY starts_on",
                         (rs,n)->rs.getDate(1).toLocalDate(),LEGACY_AUTUMN_START) : terms;
-        for(int i=1;i<calendar.size();i++) {
-            if(!calendar.get(i).isAfter(today) && !calendar.get(i-1).isAfter(LAST_RELEASED_TERM)) periods.add(new Period("SEMESTER",calendar.get(i-1),calendar.get(i)));
+        for(int i=0;i<calendar.size();i++) {
+            var start=calendar.get(i);
+            var end=SemesterCalendar.endExclusive(start,i+1<calendar.size()?calendar.get(i+1):null);
+            if(end!=null && !end.isAfter(today) && !start.isAfter(LAST_RELEASED_TERM))
+                periods.add(new Period("SEMESTER",start,end));
         }
         periods.sort(Comparator.comparing(Period::endExclusive).thenComparing(Period::kind));
         return periods;
@@ -102,11 +106,19 @@ public class RankHonors {
     public void settle() {
         settleClosedPeriods(LocalDate.now(SEOUL));
     }
+    @Transactional
+    public void settleSemesters() {
+        settleClosedPeriods(LocalDate.now(SEOUL), true);
+    }
     void settleClosedPeriods(LocalDate today) {
+        settleClosedPeriods(today, false);
+    }
+    private void settleClosedPeriods(LocalDate today, boolean semestersOnly) {
         if(!storage.enabled() || !podiumsEnabled)return;
         var done=new HashSet<>(db.query("SELECT kind,starts_on FROM rank_honor_period WHERE settled=TRUE",
                 (rs,n)->rs.getString(1)+rs.getDate(2)));
         for(var p:closedPeriods(today)) {
+            if(semestersOnly && !p.kind().equals("SEMESTER"))continue;
             if(done.contains(p.kind()+p.start()))continue;
             db.update("""
                     INSERT INTO rank_honor_period(kind,starts_on,ends_before,settled) VALUES(?,?,?,FALSE)
@@ -114,6 +126,10 @@ public class RankHonors {
                     """,p.kind(),p.start(),p.endExclusive());
             boolean settled=Boolean.TRUE.equals(db.queryForObject("SELECT settled FROM rank_honor_period WHERE kind=? AND starts_on=? FOR UPDATE",Boolean.class,p.kind(),p.start()));
             if(settled)continue;
+            // An earlier unsuccessful settlement may have recorded a provisional end.
+            // Only unissued periods can be adjusted, under the same row lock.
+            db.update("UPDATE rank_honor_period SET ends_before=? WHERE kind=? AND starts_on=?",
+                    p.endExclusive(),p.kind(),p.start());
             var winners=podium(p);
             if(winners.isEmpty())continue; // A late import can make an empty/undersized period eligible.
             for(var w:winners)db.update("INSERT INTO rank_honor(kind,starts_on,user_id,place_no) VALUES(?,?,?,?)",p.kind(),p.start(),w.member(),w.place());

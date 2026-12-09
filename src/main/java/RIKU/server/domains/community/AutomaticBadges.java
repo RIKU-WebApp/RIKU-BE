@@ -220,4 +220,10 @@ class RankHonorSchedule {
     RankHonorSchedule(RankHonors honors){this.honors=honors;}
     @Scheduled(cron="0 20 4 * * *", zone="Asia/Seoul")
     public void reconcile(){honors.settle();}
+
+    // Catch up after the approved release, even when deployment finishes after midnight.
+    // Monthly awards keep their existing 04:20 reconciliation schedule.
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    @Scheduled(cron="0 0 0 * * *", zone="Asia/Seoul")
+    public void closeSemesters(){honors.settleSemesters();}
 }

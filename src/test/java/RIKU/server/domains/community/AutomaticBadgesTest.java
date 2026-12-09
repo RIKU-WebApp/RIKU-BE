@@ -32,7 +32,7 @@ class AutomaticBadgesTest {
             db.update("INSERT INTO user_point VALUES (?,100,'2026-09-10 08:00:00')",i);
         var periods=service.closedPeriods(java.time.LocalDate.of(2027,3,10));
         assertTrue(periods.contains(new RankHonors.Period("SEMESTER",java.time.LocalDate.of(2026,3,2),java.time.LocalDate.of(2026,8,31))));
-        assertFalse(periods.stream().anyMatch(p->p.kind().equals("SEMESTER") && p.start().equals(java.time.LocalDate.of(2026,8,31))));
+        assertTrue(periods.contains(new RankHonors.Period("SEMESTER",java.time.LocalDate.of(2026,8,31),java.time.LocalDate.of(2026,12,18))));
         assertFalse(periods.stream().anyMatch(p->p.start().isAfter(java.time.LocalDate.of(2027,2,1))));
         var today = java.time.LocalDate.of(2026,11,7);
         assertFalse(service.closedPeriods(today).stream().anyMatch(p->p.start().equals(today.withDayOfMonth(1))));
@@ -55,9 +55,35 @@ class AutomaticBadgesTest {
         assertEquals(0,service.previewForMember(999).total());
         var nextStart=java.time.LocalDate.of(2027,3,2);
         var calendar=new RankHonors(db,new org.springframework.mock.env.MockEnvironment(),nextStart,enabledStorage());
-        var autumn=new RankHonors.Period("SEMESTER",java.time.LocalDate.of(2026,8,31),nextStart);
-        assertFalse(calendar.closedPeriods(nextStart.minusDays(1)).contains(autumn));
+        var closing=java.time.LocalDate.of(2026,12,18);
+        var autumn=new RankHonors.Period("SEMESTER",java.time.LocalDate.of(2026,8,31),closing);
+        assertFalse(calendar.closedPeriods(closing.minusDays(1)).contains(autumn));
+        assertTrue(calendar.closedPeriods(closing).contains(autumn));
         assertTrue(calendar.closedPeriods(nextStart).contains(autumn));
+    }
+    @Test void decemberClosingUsesKoreanMidnightWithoutClosingTheCalendarMonth() throws Exception {
+        var db=new JdbcTemplate(new DriverManagerDataSource("jdbc:h2:mem:december_close;MODE=MySQL;DB_CLOSE_DELAY=-1","sa",""));
+        db.execute("CREATE TABLE users(user_id bigint primary key,status varchar(20),ranking_excluded boolean default false)");
+        db.execute("CREATE TABLE user_point(user_id bigint,point int,created_at timestamp)");
+        db.execute("CREATE TABLE rank_honor_period(kind varchar(12),starts_on date,ends_before date,settled boolean,primary key(kind,starts_on))");
+        db.execute("CREATE TABLE rank_honor(kind varchar(12),starts_on date,user_id bigint,place_no int,primary key(kind,starts_on,user_id))");
+        db.execute("INSERT INTO users(user_id,status) VALUES(100,'ACTIVE'),(101,'ACTIVE'),(102,'ACTIVE'),(103,'ACTIVE')");
+        db.execute("INSERT INTO user_point VALUES (100,10,'2026-08-30 15:00:00'),(101,9,'2026-12-17 14:59:59.999'),(102,8,'2026-12-17 14:59:59'),(103,500,'2026-08-30 14:59:59'),(103,500,'2026-12-17 15:00:00')");
+        var service=new RankHonors(db,new org.springframework.mock.env.MockEnvironment(),java.time.LocalDate.of(2026,8,31),enabledStorage());
+        var close=java.time.LocalDate.of(2026,12,18);
+        service.settleClosedPeriods(close.minusDays(1));
+        assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM rank_honor WHERE kind='SEMESTER' AND starts_on='2026-08-31'",Integer.class));
+        // Repair an unissued provisional period, without treating the close as a new semester.
+        db.execute("INSERT INTO rank_honor_period VALUES('SEMESTER','2026-08-31','2027-03-02',FALSE)");
+        service.settleClosedPeriods(close);
+        assertEquals(List.of(100L,101L,102L),db.query("SELECT user_id FROM rank_honor WHERE kind='SEMESTER' AND starts_on='2026-08-31' ORDER BY place_no",(rs,n)->rs.getLong(1)));
+        assertEquals(close,db.queryForObject("SELECT ends_before FROM rank_honor_period WHERE kind='SEMESTER' AND starts_on='2026-08-31'",java.sql.Date.class).toLocalDate());
+        assertFalse(service.closedPeriods(close).stream().anyMatch(p->p.start().equals(close) || p.kind().equals("MONTH") && p.start().equals(java.time.LocalDate.of(2026,12,1))));
+        assertTrue(service.closedPeriods(java.time.LocalDate.of(2027,1,1)).contains(new RankHonors.Period("MONTH",java.time.LocalDate.of(2026,12,1),java.time.LocalDate.of(2027,1,1))));
+        db.execute("INSERT INTO user_point VALUES(103,999,'2026-12-16 00:00:00')");
+        service.settleClosedPeriods(close.plusDays(1));
+        assertEquals(List.of(100L,101L,102L),db.query("SELECT user_id FROM rank_honor WHERE kind='SEMESTER' AND starts_on='2026-08-31' ORDER BY place_no",(rs,n)->rs.getLong(1)));
+        assertTrue(service.forMember(100).stream().anyMatch(m->m.kind().equals("SEMESTER") && m.start().equals(java.time.LocalDate.of(2026,8,31)) && m.achievedOn().equals(close.minusDays(1))));
     }
     @Test void previewPicksBestRecentPlacesBeforeLimitingAndAgesOutOldWinsAtTermStart() throws Exception {
         var db=new JdbcTemplate(new DriverManagerDataSource("jdbc:h2:mem:display_order;MODE=MySQL;DB_CLOSE_DELAY=-1","sa",""));
