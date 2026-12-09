@@ -31,6 +31,16 @@ class CommunityIntegrationTest {
     @BeforeEach void seed(){member=user(UserRole.MEMBER);other=user(UserRole.MEMBER);admin=user(UserRole.ADMIN);}
     AuthMember user(UserRole role) {var u=User.create(UUID.randomUUID().toString(),"hash","이름","private-college","private-major",UUID.randomUUID().toString());u.updateUserRole(role);users.save(u);return AuthMember.builder().id(u.getId()).username(u.getStudentId()).status(u.getStatus()).authorities(AuthorityUtils.createAuthorityList(role.getRole())).build();}
     String token(AuthMember a){return jwt.createToken(new UsernamePasswordAuthenticationToken(a,null,a.getAuthorities())).getAccessToken();}
+    @Test void scheduledReleaseGateIsPublicAndDoesNotExposeMemberData() throws Exception {
+        mvc.perform(get("/public/releases/2026-autumn-honors"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.release").value("2026-autumn-honors"))
+                .andExpect(jsonPath("$.endsBefore").value("2026-12-18"))
+                .andExpect(jsonPath("$.settled").value(false))
+                .andExpect(jsonPath("$.issuedCount").value(0))
+                .andExpect(jsonPath("$.userId").doesNotExist())
+                .andExpect(jsonPath("$.members").doesNotExist());
+    }
     @Test void feedbackIsPrivateAndOnlyAdminCanRespond() throws Exception {
         var f=service.submit(member,new CommunityController.FeedbackRequest(Feedback.Category.BUG,"문제","나만의 비공개 내용"));
         assertEquals(1,service.myFeedback(member,0).getTotalElements());assertEquals(0,service.myFeedback(other,0).getTotalElements());

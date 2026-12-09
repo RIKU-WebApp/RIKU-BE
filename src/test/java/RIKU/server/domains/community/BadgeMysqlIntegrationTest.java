@@ -223,7 +223,17 @@ class BadgeMysqlIntegrationTest {
         assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM rank_honor_period WHERE kind='SEMESTER' AND starts_on='2026-08-31'",Integer.class));
         var spring = new RankHonors(db,env,LocalDate.of(2027,3,2),on);
         assertTrue(spring.closedPeriods(LocalDate.of(2027,3,2)).contains(
-                new RankHonors.Period("SEMESTER",LocalDate.of(2026,8,31),LocalDate.of(2027,3,2))));
+                new RankHonors.Period("SEMESTER",LocalDate.of(2026,8,31),LocalDate.of(2026,12,18))));
+        var close=LocalDate.of(2026,12,18);
+        tx.executeWithoutResult(s->autumn.settleClosedPeriods(close.minusDays(1)));
+        assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM rank_honor_period WHERE kind='SEMESTER' AND starts_on='2026-08-31'",Integer.class));
+        db.update("INSERT INTO user_point VALUES(100,1000,'ADD_ATTENDANCE','2026-12-17 14:59:59'),(119,10000,'ADD_ATTENDANCE','2026-12-17 15:00:00')");
+        var closingWinners=autumn.podium(new RankHonors.Period("SEMESTER",LocalDate.of(2026,8,31),close));
+        assertTrue(closingWinners.contains(new RankHonors.Winner(100,1)));
+        Runnable settle=()->tx.executeWithoutResult(s->autumn.settleClosedPeriods(close));
+        CompletableFuture.allOf(CompletableFuture.runAsync(settle),CompletableFuture.runAsync(settle)).join();
+        assertEquals(closingWinners,db.query("SELECT user_id,place_no FROM rank_honor WHERE kind='SEMESTER' AND starts_on='2026-08-31' ORDER BY place_no,user_id",(rs,n)->new RankHonors.Winner(rs.getLong(1),rs.getInt(2))));
+        assertEquals(close,db.queryForObject("SELECT ends_before FROM rank_honor_period WHERE kind='SEMESTER' AND starts_on='2026-08-31'",java.sql.Date.class).toLocalDate());
         // The production initializer must upgrade an existing archive and remain safe on restart.
         var archive = new ResourceDatabasePopulator(new ClassPathResource("db/member-archive.sql"));
         archive.execute(ds);
@@ -288,6 +298,24 @@ class BadgeMysqlIntegrationTest {
         }
         assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM run_point_period_repair WHERE original_created_at='2025-02-01' AND run_at='2025-01-01'", Integer.class));
         assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM user_point WHERE post_id=105 AND created_at='2025-01-01'", Integer.class));
+        tx.executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            for (int id=10000;id<10020;id++) {
+                db.update("INSERT INTO users(user_id,status) VALUES(?,'ACTIVE')",id);
+                for (String date:List.of("2026-12-10","2027-01-10"))
+                    db.update("INSERT INTO user_point(user_id,point,created_at) VALUES(?,?,?)",id,1000000-id,date);
+            }
+            for (int id:List.of(231,331,412)) {
+                db.update("INSERT INTO users(user_id,status) VALUES(?,'ACTIVE') ON DUPLICATE KEY UPDATE status='ACTIVE'",id);
+                for (String date:List.of("2026-12-10","2027-01-10"))
+                    db.update("INSERT INTO user_point(user_id,point,created_at) VALUES(?,?,?)",id,2000000+id,date);
+            }
+            var decemberWinners=List.of(new RankHonors.Winner(10000,1),new RankHonors.Winner(10001,2),new RankHonors.Winner(10002,3));
+            assertEquals(decemberWinners,ranks.podium(new RankHonors.Period("MONTH",LocalDate.of(2026,12,1),LocalDate.of(2027,1,1))));
+            assertEquals(decemberWinners,ranks.podium(new RankHonors.Period("SEMESTER",LocalDate.of(2026,8,31),LocalDate.of(2026,12,18))));
+            assertEquals(List.of(new RankHonors.Winner(412,1),new RankHonors.Winner(331,2),new RankHonors.Winner(231,3)),
+                    ranks.podium(new RankHonors.Period("MONTH",LocalDate.of(2027,1,1),LocalDate.of(2027,2,1))));
+        });
     }
 
     private void compareMemberMonthAfterCorrections(JdbcTemplate db) throws Exception {

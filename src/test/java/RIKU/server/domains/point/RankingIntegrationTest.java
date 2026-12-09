@@ -97,7 +97,7 @@ class RankingIntegrationTest {
         return u;
     }
     AuthMember auth(User u) { return AuthMember.of(u.getId(), u.getStudentId(), "", AuthorityUtils.createAuthorityList("ROLE_ADMIN"), BaseStatus.ACTIVE); }
-    RankingQuery seasonQuery() { return RankingQuery.season(season.seasonStartUtc()); }
+    RankingQuery seasonQuery() { return RankingQuery.season(season.seasonStartUtc(), season.seasonEndUtc()); }
     Statistics start() { var s = emf.unwrap(SessionFactory.class).getStatistics(); s.clear(); return s; }
     void point(User u, int value, PointType type, LocalDateTime createdAt) {
         var p = points.save(UserPoint.create(u, value, "test", type));
@@ -121,6 +121,37 @@ class RankingIntegrationTest {
         assertEquals(second.getId(), service.getUserPointRanking(auth(second)).getUserPoints().getUserId());
         assertEquals(1, stats.getPrepareStatementCount());
         System.out.println("OPTIMIZED ranking: users=50 cold SQL=3, warm SQL=1 (member existence only)");
+    }
+
+    @Test void closedSemesterIncludesAllPointTypesAndOnlyPointsBeforeKoreanMidnight() {
+        var prior=ReflectionTestUtils.getField(season,"seasonStartDate");
+        try {
+            ReflectionTestUtils.setField(season,"seasonStartDate",LocalDate.of(2026,8,31));
+            User u=user("마감경계");
+            var from=season.seasonStartUtc(); var end=season.seasonEndUtc();
+            assertEquals(LocalDateTime.of(2026,12,17,15,0),end);
+            point(u,100,PointType.ADD_ATTENDANCE,from.minusSeconds(1));
+            point(u,10,PointType.ADD_ATTENDANCE,from);
+            point(u,-3,PointType.REMOVE,end.minusSeconds(1));
+            point(u,5,null,end.minusNanos(500_000_000));
+            point(u,100,PointType.ADD_ATTENDANCE,end);
+            assertEquals(12,service.getUserPointRanking(auth(u)).getUserPoints().getTotalPoints());
+            var query=seasonQuery();
+            assertTrue(query.includes(end.minusSeconds(1),null));
+            assertFalse(query.includes(end,PointType.ADD_ATTENDANCE));
+            // An empty event filter remains empty rather than becoming an all-type semester.
+            var emptyEvent=new RankingQuery(from,end,Set.of());
+            assertNotEquals(query,emptyEvent);
+            assertFalse(emptyEvent.includes(end.minusSeconds(1),PointType.ADD_ATTENDANCE));
+            assertEquals(0,loader.load(emptyEvent).forUser(u.getId()).getUserPoints().getTotalPoints());
+            var snapshot=cache.get(query); drain();
+            new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                    point(u,100,PointType.ADD_ATTENDANCE,end.plusDays(1)));
+            assertSame(snapshot,cache.get(query));
+            assertEquals(12,service.getUserPointRanking(auth(u)).getUserPoints().getTotalPoints());
+        } finally {
+            ReflectionTestUtils.setField(season,"seasonStartDate",prior);
+        }
     }
 
     @Test void eventFiltersAndKstExclusiveBoundaryAreCachedByNormalizedTypes() {
