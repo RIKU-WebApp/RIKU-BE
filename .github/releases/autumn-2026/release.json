@@ -1,0 +1,10 @@
+{
+  "pr": 70,
+  "component": "backend",
+  "repo": "RIKU-WebApp/RIKU-BE",
+  "requiredChecks": [
+    "build",
+    "test"
+  ],
+  "head": "b90767a2b590cffbb06958b174d9764ec0acf4e4"
+}
