@@ -7,6 +7,7 @@ import org.springframework.boot.actuate.autoconfigure.security.servlet.EndpointR
 import org.springframework.boot.actuate.health.HealthEndpoint;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -89,6 +90,11 @@ public class SecurityConfig {
         String origins = environment.getProperty("riku.cors.origins",
                 "http://localhost:5173,http://localhost:5174,https://localhost:5173,https://localhost:5174,https://riku.run");
         configuration.setAllowedOrigins(java.util.Arrays.stream(origins.split(",")).map(String::trim).toList());
+        if (environment.acceptsProfiles(Profiles.of("(local | dev | test) & !prod & !prodDB"))) {
+            configuration.addAllowedOrigin("capacitor://localhost");
+            configuration.addAllowedOrigin("https://localhost");
+            configuration.addAllowedOrigin("http://localhost");
+        }
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "HEAD"));
         configuration.addAllowedHeader("*");
         configuration.setExposedHeaders(List.of("Location","Authorization","ETag"));
