@@ -220,4 +220,17 @@ class RankHonorSchedule {
     RankHonorSchedule(RankHonors honors){this.honors=honors;}
     @Scheduled(cron="0 20 4 * * *", zone="Asia/Seoul")
     public void reconcile(){honors.settle();}
+
+    // Settle at Seoul midnight or catch up when a server restarts.
+    // Monthly awards keep their existing 04:20 reconciliation schedule.
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    @Scheduled(cron="0 0 0 * * *", zone="Asia/Seoul")
+    public void closeSemesters(){honors.settleSemesters();}
+
+    // A transient database failure at midnight should not defer the reveal until 04:20.
+    @Scheduled(cron="10,30 0-2 0 16 12 *", zone="Asia/Seoul")
+    public void retryAutumnClose(){
+        if (java.time.LocalDate.now(java.time.ZoneId.of("Asia/Seoul")).equals(
+                RIKU.server.domains.season.SemesterCalendar.AUTUMN_CLOSE)) honors.settleSemesters();
+    }
 }

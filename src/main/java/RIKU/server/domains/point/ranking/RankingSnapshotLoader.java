@@ -26,8 +26,10 @@ public class RankingSnapshotLoader {
     @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
     public RankingSnapshot load(RankingQuery query) {
         var members = userRepository.findRankingMembers(BaseStatus.ACTIVE);
-        var totals = query.endExclusive() == null
-                ? userPointRepository.sumByUserSince(query.start())
+        var totals = query.season()
+                ? (query.endExclusive() == null
+                    ? userPointRepository.sumByUserSince(query.start())
+                    : userPointRepository.sumByUserInPeriod(query.start(), query.endExclusive()))
                 : userPointRepository.sumByUserInEvent(query.start(), query.endExclusive(), query.pointTypes());
         Map<Long, Long> byUser = totals.stream().collect(Collectors.toMap(RankingTotal::userId, RankingTotal::points));
         // Collator is mutable and not thread-safe: keep one per calculation.

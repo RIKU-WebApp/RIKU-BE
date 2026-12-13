@@ -29,7 +29,7 @@ public class UserPointService {
 
     public ReadUserRankingResponse getUserPointRanking(AuthMember authMember) {
         validateUser(authMember);
-        return rankingCache.get(RankingQuery.season(seasonProvider.seasonStartUtc())).forUser(authMember.getId());
+        return rankingCache.get(RankingQuery.season(seasonProvider.seasonStartUtc(), seasonProvider.seasonEndUtc())).forUser(authMember.getId());
     }
 
     public ReadUserRankingResponse getUserEventPointRanking(ReadUserEventRankingRequest request, AuthMember authMember) {
@@ -41,7 +41,7 @@ public class UserPointService {
 
     public ReadUserParticipationsResponse getParticipations(AuthMember authMember) {
         var fromUtc = seasonProvider.seasonStartUtc();
-        var ranking = rankingCache.get(RankingQuery.season(fromUtc)).activityRank(authMember.getId());
+        var ranking = rankingCache.get(RankingQuery.season(fromUtc, seasonProvider.seasonEndUtc())).activityRank(authMember.getId());
         return userActivityService.getParticipations(authMember.getId(), fromUtc, ranking);
     }
 

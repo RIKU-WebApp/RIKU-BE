@@ -24,6 +24,10 @@ public interface UserPointRepository extends JpaRepository<UserPoint, Long> {
     List<RankingTotal> sumByUserSince(@Param("start") LocalDateTime start);
 
     @Query("select new RIKU.server.domains.point.ranking.RankingTotal(up.user.id, sum(up.point)) " +
+            "from UserPoint up where up.createdAt >= :start and up.createdAt < :end group by up.user.id")
+    List<RankingTotal> sumByUserInPeriod(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
+
+    @Query("select new RIKU.server.domains.point.ranking.RankingTotal(up.user.id, sum(up.point)) " +
             "from UserPoint up where up.createdAt >= :start and up.createdAt < :end " +
             "and up.pointType in :types group by up.user.id")
     List<RankingTotal> sumByUserInEvent(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end,
