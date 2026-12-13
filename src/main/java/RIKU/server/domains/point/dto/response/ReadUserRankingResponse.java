@@ -2,9 +2,19 @@ package RIKU.server.domains.point.dto.response;
 
 import lombok.Getter;
 
+import java.time.LocalDate;
 import java.util.List;
 @Getter
 public class ReadUserRankingResponse {
+
+    private LocalDate startDate;
+    private LocalDate endDate;
+
+    public ReadUserRankingResponse withPeriod(LocalDate startDate, LocalDate endDate) {
+        this.startDate = startDate;
+        this.endDate = endDate;
+        return this;
+    }
 
     private List<ReadUserPointResponse> top20;
 

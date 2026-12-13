@@ -15,6 +15,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import java.time.YearMonth;
 import java.util.Set;
 
 @Service
@@ -28,8 +29,19 @@ public class UserPointService {
     private final UserActivityService userActivityService;
 
     public ReadUserRankingResponse getUserPointRanking(AuthMember authMember) {
+        return getRanking(authMember, RankingQuery.season(seasonProvider.seasonStartUtc(), seasonProvider.seasonEndUtc()));
+    }
+
+    public ReadUserRankingResponse getMonthlyRanking(AuthMember authMember) {
+        return getRanking(authMember, RankingQuery.month(YearMonth.now(DateTimeUtils.getDefaultZone())));
+    }
+
+    private ReadUserRankingResponse getRanking(AuthMember authMember, RankingQuery query) {
         validateUser(authMember);
-        return rankingCache.get(RankingQuery.season(seasonProvider.seasonStartUtc(), seasonProvider.seasonEndUtc())).forUser(authMember.getId());
+        var end = query.endExclusive();
+        return rankingCache.get(query).forUser(authMember.getId())
+                .withPeriod(DateTimeUtils.toUserLocalDate(query.start()),
+                        end == null ? null : DateTimeUtils.toUserLocalDate(end).minusDays(1));
     }
 
     public ReadUserRankingResponse getUserEventPointRanking(ReadUserEventRankingRequest request, AuthMember authMember) {

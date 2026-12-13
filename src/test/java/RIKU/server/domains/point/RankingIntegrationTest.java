@@ -110,6 +110,94 @@ class RankingIntegrationTest {
         ReflectionTestUtils.setField(request, "pointTypes", types); return request;
     }
 
+    @Test void monthlyRankingUsesAllTypesAndSharesOneSnapshotAcrossMembers() {
+        var month = YearMonth.now(DateTimeUtils.getDefaultZone());
+        var query = RankingQuery.month(month);
+        var a = user("첫째");
+        var b = user("둘째");
+        point(a, 500, PointType.ADD_ATTENDANCE, query.start().minusSeconds(1));
+        point(a, 12, PointType.ADD_ATTENDANCE, query.start());
+        point(a, 3, null, query.start().plusDays(2));
+        point(a, -4, PointType.REMOVE, query.endExclusive().minusSeconds(1));
+        point(b, 11, PointType.ADD_FLASH_CREATE, query.start().plusDays(1));
+        point(b, 500, PointType.ADD_FLASH_JOIN, query.endExclusive());
+        var stats = start();
+        var first = service.getMonthlyRanking(auth(a));
+        assertEquals(3, stats.getPrepareStatementCount());
+        assertEquals(month.atDay(1), first.getStartDate());
+        assertEquals(month.atEndOfMonth(), first.getEndDate());
+        assertEquals(11, first.getUserPoints().getTotalPoints());
+        assertEquals(1, first.getUserRanking());
+        start();
+        var second = service.getMonthlyRanking(auth(b));
+        assertEquals(1, stats.getPrepareStatementCount());
+        assertEquals(b.getId(), second.getUserPoints().getUserId());
+        assertEquals(11, second.getUserPoints().getTotalPoints());
+        assertEquals(1, second.getUserRanking());
+    }
+
+    @Test void decemberContinuesAfterSemesterEndsUntilJanuaryInSeoul() {
+        var query = RankingQuery.month(YearMonth.of(2026, 12));
+        assertEquals(LocalDateTime.of(2026, 11, 30, 15, 0), query.start());
+        assertEquals(LocalDateTime.of(2026, 12, 31, 15, 0), query.endExclusive());
+        assertTrue(query.includes(LocalDateTime.of(2026, 12, 16, 0, 0), null));
+        assertFalse(query.includes(query.endExclusive(), PointType.REMOVE));
+    }
+
+    @Test void monthlyTop20SkipsHiddenAndInactiveAndKeepsPersonalPointsBelowCutoff() {
+        var time = RankingQuery.month(YearMonth.now(DateTimeUtils.getDefaultZone())).start().plusHours(3);
+        var hidden = user("숨김");
+        var excluded = user("제외");
+        var inactive = user("비활성");
+        jdbc.update("update users set ranking_tab_hidden = true where user_id = ?", hidden.getId());
+        jdbc.update("update users set ranking_excluded = true where user_id = ?", excluded.getId());
+        inactive.updateStatus(BaseStatus.INACTIVE);
+        users.save(inactive);
+        for (var u : List.of(hidden, excluded, inactive)) point(u, 999, PointType.ADD_REGULAR_JOIN, time);
+        var me = user("본인");
+        point(me, 8, PointType.ADD_EVENT_JOIN, time);
+        point(me, -3, PointType.REMOVE, time.plusHours(1));
+        for (int n = 1; n <= 30; n++) point(user("회원" + n), n + 5, PointType.ADD_TRAINING_JOIN, time);
+        var stats = start();
+        var result = service.getMonthlyRanking(auth(me));
+        assertEquals(3, stats.getPrepareStatementCount());
+        assertEquals(0, stats.getEntityLoadCount());
+        assertEquals(20, result.getTop20().size());
+        for (int i = 0; i < 20; i++) assertEquals(35 - i, result.getTop20().get(i).getTotalPoints());
+        assertEquals(31, result.getUserRanking());
+        assertEquals(5, result.getUserPoints().getTotalPoints());
+        assertNull(service.getMonthlyRanking(auth(hidden)).getUserPoints());
+        assertEquals(-1, service.getMonthlyRanking(auth(excluded)).getUserRanking());
+    }
+
+    @Test void decemberAndSemesterNeverShareTotalsAcrossTheTwoCutoffs() {
+        var u = user("기간");
+        var dec = RankingQuery.month(YearMonth.of(2026, 12));
+        var term = RankingQuery.season(DateTimeUtils.startOfDayUtc(LocalDate.of(2026, 8, 31)),
+                DateTimeUtils.startOfDayUtc(LocalDate.of(2026, 12, 16)));
+        point(u, 10, PointType.ADD_REGULAR_JOIN, dec.start().minusSeconds(1));
+        point(u, 7, PointType.ADD_FLASH_CREATE, dec.start());
+        point(u, 5, PointType.ADD_FLASH_JOIN, term.endExclusive().minusSeconds(1));
+        point(u, 8, PointType.ADD_EVENT_JOIN, term.endExclusive());
+        point(u, -2, PointType.REMOVE, dec.endExclusive().minusSeconds(1));
+        point(u, 8, PointType.ADD_TRAINING_JOIN, dec.endExclusive());
+        for (int i = 0; i < 2; i++) {
+            assertEquals(22, cache.get(term).forUser(u.getId()).getUserPoints().getTotalPoints());
+            assertEquals(18, cache.get(dec).forUser(u.getId()).getUserPoints().getTotalPoints());
+        }
+    }
+
+    @Test void attendanceOnlyRefreshesMonthlyPointsAfterCommit() {
+        var u = user("실시간");
+        assertEquals(0, service.getMonthlyRanking(auth(u)).getUserPoints().getTotalPoints());
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            userService.attendProfile(auth(u));
+            assertEquals(0, service.getMonthlyRanking(auth(u)).getUserPoints().getTotalPoints());
+        });
+        drain();
+        assertEquals(1, service.getMonthlyRanking(auth(u)).getUserPoints().getTotalPoints());
+    }
+
     @Test void fiftyMemberRankingUsesThreeQueriesColdAndOneWarm() {
         User first = user("첫번째"); User second = user("두번째");
         for (int i = 2; i < 50; i++) user("회원" + i);
@@ -139,6 +227,8 @@ class RankingIntegrationTest {
             point(u,5,null,end.minusNanos(500_000_000));
             point(u,100,PointType.ADD_ATTENDANCE,end);
             assertEquals(12,service.getUserPointRanking(auth(u)).getUserPoints().getTotalPoints());
+            assertEquals(LocalDate.of(2026,8,31),service.getUserPointRanking(auth(u)).getStartDate());
+            assertEquals(LocalDate.of(2026,12,15),service.getUserPointRanking(auth(u)).getEndDate());
             var query=seasonQuery();
             assertTrue(query.includes(end.minusSeconds(1),null));
             assertFalse(query.includes(end,PointType.ADD_ATTENDANCE));
