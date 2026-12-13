@@ -35,7 +35,7 @@ class CommunityIntegrationTest {
         mvc.perform(get("/public/releases/2026-autumn-honors"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.release").value("2026-autumn-honors"))
-                .andExpect(jsonPath("$.endsBefore").value("2026-12-18"))
+                .andExpect(jsonPath("$.endsBefore").value("2026-12-16"))
                 .andExpect(jsonPath("$.settled").value(false))
                 .andExpect(jsonPath("$.issuedCount").value(0))
                 .andExpect(jsonPath("$.userId").doesNotExist())

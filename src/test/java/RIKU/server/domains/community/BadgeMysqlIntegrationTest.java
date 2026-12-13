@@ -223,11 +223,11 @@ class BadgeMysqlIntegrationTest {
         assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM rank_honor_period WHERE kind='SEMESTER' AND starts_on='2026-08-31'",Integer.class));
         var spring = new RankHonors(db,env,LocalDate.of(2027,3,2),on);
         assertTrue(spring.closedPeriods(LocalDate.of(2027,3,2)).contains(
-                new RankHonors.Period("SEMESTER",LocalDate.of(2026,8,31),LocalDate.of(2026,12,18))));
-        var close=LocalDate.of(2026,12,18);
+                new RankHonors.Period("SEMESTER",LocalDate.of(2026,8,31),LocalDate.of(2026,12,16))));
+        var close=LocalDate.of(2026,12,16);
         tx.executeWithoutResult(s->autumn.settleClosedPeriods(close.minusDays(1)));
         assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM rank_honor_period WHERE kind='SEMESTER' AND starts_on='2026-08-31'",Integer.class));
-        db.update("INSERT INTO user_point VALUES(100,1000,'ADD_ATTENDANCE','2026-12-17 14:59:59'),(119,10000,'ADD_ATTENDANCE','2026-12-17 15:00:00')");
+        db.update("INSERT INTO user_point VALUES(100,1000,'ADD_ATTENDANCE','2026-12-15 14:59:59'),(119,10000,'ADD_ATTENDANCE','2026-12-15 15:00:00')");
         var closingWinners=autumn.podium(new RankHonors.Period("SEMESTER",LocalDate.of(2026,8,31),close));
         assertTrue(closingWinners.contains(new RankHonors.Winner(100,1)));
         Runnable settle=()->tx.executeWithoutResult(s->autumn.settleClosedPeriods(close));
@@ -312,7 +312,7 @@ class BadgeMysqlIntegrationTest {
             }
             var decemberWinners=List.of(new RankHonors.Winner(10000,1),new RankHonors.Winner(10001,2),new RankHonors.Winner(10002,3));
             assertEquals(decemberWinners,ranks.podium(new RankHonors.Period("MONTH",LocalDate.of(2026,12,1),LocalDate.of(2027,1,1))));
-            assertEquals(decemberWinners,ranks.podium(new RankHonors.Period("SEMESTER",LocalDate.of(2026,8,31),LocalDate.of(2026,12,18))));
+            assertEquals(decemberWinners,ranks.podium(new RankHonors.Period("SEMESTER",LocalDate.of(2026,8,31),LocalDate.of(2026,12,16))));
             assertEquals(List.of(new RankHonors.Winner(412,1),new RankHonors.Winner(331,2),new RankHonors.Winner(231,3)),
                     ranks.podium(new RankHonors.Period("MONTH",LocalDate.of(2027,1,1),LocalDate.of(2027,2,1))));
         });

@@ -129,7 +129,10 @@ class RankingIntegrationTest {
             ReflectionTestUtils.setField(season,"seasonStartDate",LocalDate.of(2026,8,31));
             User u=user("마감경계");
             var from=season.seasonStartUtc(); var end=season.seasonEndUtc();
-            assertEquals(LocalDateTime.of(2026,12,17,15,0),end);
+            assertEquals(LocalDateTime.of(2026,12,15,15,0),end);
+            ReflectionTestUtils.setField(season,"seasonStartDate",LocalDate.of(2026,9,1));
+            assertEquals(from,season.seasonStartUtc());
+            assertEquals(end,season.seasonEndUtc());
             point(u,100,PointType.ADD_ATTENDANCE,from.minusSeconds(1));
             point(u,10,PointType.ADD_ATTENDANCE,from);
             point(u,-3,PointType.REMOVE,end.minusSeconds(1));

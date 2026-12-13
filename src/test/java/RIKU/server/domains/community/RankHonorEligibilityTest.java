@@ -47,7 +47,7 @@ class RankHonorEligibilityTest {
             assertEquals(visibleWinners,honors.podium(month(2026,month)));
         }
         assertEquals(visibleWinners,honors.podium(new RankHonors.Period("SEMESTER",
-                LocalDate.of(2026,8,31),LocalDate.of(2026,12,18))));
+                LocalDate.of(2026,8,31),LocalDate.of(2026,12,16))));
     }
     @Test void januaryAndOtherSemestersRestoreEligibilityWithoutChangingPastPolicy() throws Exception {
         var honors=fixture(20);
@@ -68,7 +68,7 @@ class RankHonorEligibilityTest {
         scores("2026-12-10",19);
         assertTrue(honors.podium(month(2026,12)).isEmpty());
         assertEquals(visibleWinners,honors.podium(new RankHonors.Period("SEMESTER",
-                LocalDate.of(2026,8,31),LocalDate.of(2026,12,18))));
+                LocalDate.of(2026,8,31),LocalDate.of(2026,12,16))));
         db.execute("INSERT INTO users(user_id,status) VALUES(119,'ACTIVE')");
         db.execute("INSERT INTO user_point VALUES(119,1,'2026-12-11 12:00:00')");
         assertEquals(visibleWinners,honors.podium(month(2026,12)));

@@ -32,7 +32,7 @@ class AutomaticBadgesTest {
             db.update("INSERT INTO user_point VALUES (?,100,'2026-09-10 08:00:00')",i);
         var periods=service.closedPeriods(java.time.LocalDate.of(2027,3,10));
         assertTrue(periods.contains(new RankHonors.Period("SEMESTER",java.time.LocalDate.of(2026,3,2),java.time.LocalDate.of(2026,8,31))));
-        assertTrue(periods.contains(new RankHonors.Period("SEMESTER",java.time.LocalDate.of(2026,8,31),java.time.LocalDate.of(2026,12,18))));
+        assertTrue(periods.contains(new RankHonors.Period("SEMESTER",java.time.LocalDate.of(2026,8,31),java.time.LocalDate.of(2026,12,16))));
         assertFalse(periods.stream().anyMatch(p->p.start().isAfter(java.time.LocalDate.of(2027,2,1))));
         var today = java.time.LocalDate.of(2026,11,7);
         assertFalse(service.closedPeriods(today).stream().anyMatch(p->p.start().equals(today.withDayOfMonth(1))));
@@ -55,7 +55,7 @@ class AutomaticBadgesTest {
         assertEquals(0,service.previewForMember(999).total());
         var nextStart=java.time.LocalDate.of(2027,3,2);
         var calendar=new RankHonors(db,new org.springframework.mock.env.MockEnvironment(),nextStart,enabledStorage());
-        var closing=java.time.LocalDate.of(2026,12,18);
+        var closing=java.time.LocalDate.of(2026,12,16);
         var autumn=new RankHonors.Period("SEMESTER",java.time.LocalDate.of(2026,8,31),closing);
         assertFalse(calendar.closedPeriods(closing.minusDays(1)).contains(autumn));
         assertTrue(calendar.closedPeriods(closing).contains(autumn));
@@ -68,9 +68,9 @@ class AutomaticBadgesTest {
         db.execute("CREATE TABLE rank_honor_period(kind varchar(12),starts_on date,ends_before date,settled boolean,primary key(kind,starts_on))");
         db.execute("CREATE TABLE rank_honor(kind varchar(12),starts_on date,user_id bigint,place_no int,primary key(kind,starts_on,user_id))");
         db.execute("INSERT INTO users(user_id,status) VALUES(100,'ACTIVE'),(101,'ACTIVE'),(102,'ACTIVE'),(103,'ACTIVE')");
-        db.execute("INSERT INTO user_point VALUES (100,10,'2026-08-30 15:00:00'),(101,9,'2026-12-17 14:59:59.999'),(102,8,'2026-12-17 14:59:59'),(103,500,'2026-08-30 14:59:59'),(103,500,'2026-12-17 15:00:00')");
+        db.execute("INSERT INTO user_point VALUES (100,10,'2026-08-30 15:00:00'),(101,9,'2026-12-15 14:59:59.999'),(102,8,'2026-12-15 14:59:59'),(103,500,'2026-08-30 14:59:59'),(103,500,'2026-12-15 15:00:00')");
         var service=new RankHonors(db,new org.springframework.mock.env.MockEnvironment(),java.time.LocalDate.of(2026,8,31),enabledStorage());
-        var close=java.time.LocalDate.of(2026,12,18);
+        var close=java.time.LocalDate.of(2026,12,16);
         service.settleClosedPeriods(close.minusDays(1));
         assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM rank_honor WHERE kind='SEMESTER' AND starts_on='2026-08-31'",Integer.class));
         // Repair an unissued provisional period, without treating the close as a new semester.
@@ -80,7 +80,7 @@ class AutomaticBadgesTest {
         assertEquals(close,db.queryForObject("SELECT ends_before FROM rank_honor_period WHERE kind='SEMESTER' AND starts_on='2026-08-31'",java.sql.Date.class).toLocalDate());
         assertFalse(service.closedPeriods(close).stream().anyMatch(p->p.start().equals(close) || p.kind().equals("MONTH") && p.start().equals(java.time.LocalDate.of(2026,12,1))));
         assertTrue(service.closedPeriods(java.time.LocalDate.of(2027,1,1)).contains(new RankHonors.Period("MONTH",java.time.LocalDate.of(2026,12,1),java.time.LocalDate.of(2027,1,1))));
-        db.execute("INSERT INTO user_point VALUES(103,999,'2026-12-16 00:00:00')");
+        db.execute("INSERT INTO user_point VALUES(103,999,'2026-12-14 00:00:00')");
         service.settleClosedPeriods(close.plusDays(1));
         assertEquals(List.of(100L,101L,102L),db.query("SELECT user_id FROM rank_honor WHERE kind='SEMESTER' AND starts_on='2026-08-31' ORDER BY place_no",(rs,n)->rs.getLong(1)));
         assertTrue(service.forMember(100).stream().anyMatch(m->m.kind().equals("SEMESTER") && m.start().equals(java.time.LocalDate.of(2026,8,31)) && m.achievedOn().equals(close.minusDays(1))));

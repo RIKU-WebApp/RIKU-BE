@@ -14,12 +14,12 @@ class RankReleaseStatusTest {
         var storage=mock(BadgeStorage.class); when(storage.hasRanks()).thenReturn(true);
         var gate=new RankReleaseStatus(db,storage);
         assertFalse(gate.status().getBody().settled());
-        db.execute("INSERT INTO rank_honor_period VALUES('SEMESTER','2026-08-31','2026-12-18',FALSE)");
+        db.execute("INSERT INTO rank_honor_period VALUES('SEMESTER','2026-08-31','2026-12-16',FALSE)");
         db.execute("INSERT INTO rank_honor VALUES('SEMESTER','2026-08-31',100),('SEMESTER','2026-08-31',101)");
         assertFalse(gate.status().getBody().settled());
         db.execute("UPDATE rank_honor_period SET settled=TRUE");
         assertTrue(gate.status().getBody().settled());
         assertEquals(2,gate.status().getBody().issuedCount());
-        assertEquals("2026-12-18",gate.status().getBody().endsBefore().toString());
+        assertEquals("2026-12-16",gate.status().getBody().endsBefore().toString());
     }
 }
