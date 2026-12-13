@@ -35,6 +35,12 @@ public class UserPointController {
         return new BaseResponse<>(response);
     }
 
+    @Operation(summary = "이번 달 포인트 순위 조회 (한국 시간 기준)")
+    @GetMapping("/ranking/month")
+    public BaseResponse<ReadUserRankingResponse> getMonthlyRanking(@AuthenticationPrincipal AuthMember authMember) {
+        return new BaseResponse<>(userPointService.getMonthlyRanking(authMember));
+    }
+
     @Operation(summary = "마이페이지 활동내역 조회", description = """
             
             로그인한 유저의 포인트 내역, 참여 내역, 누적 포인트, 랭킹을 반환합니다.(시즌제)

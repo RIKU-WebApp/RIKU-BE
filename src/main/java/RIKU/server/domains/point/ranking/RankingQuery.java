@@ -1,7 +1,9 @@
 package RIKU.server.domains.point.ranking;
 
 import RIKU.server.domains.point.entity.PointType;
+import RIKU.server.global.util.DateTimeUtils;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.util.Set;
 
 /** Seasons include all point types, even when they have an explicit closing date. */
@@ -20,6 +22,12 @@ public record RankingQuery(LocalDateTime start, LocalDateTime endExclusive, Set<
 
     public static RankingQuery season(LocalDateTime start, LocalDateTime endExclusive) {
         return new RankingQuery(start, endExclusive, Set.of(), true);
+    }
+
+    public static RankingQuery month(YearMonth month) {
+        // Both leaderboards include all point types and use the same bounded aggregate.
+        return season(DateTimeUtils.startOfDayUtc(month.atDay(1)),
+                DateTimeUtils.startOfDayUtc(month.plusMonths(1).atDay(1)));
     }
 
     public boolean includes(LocalDateTime createdAt, PointType type) {
