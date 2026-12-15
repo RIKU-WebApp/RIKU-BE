@@ -33,7 +33,7 @@ class BadgeMysqlIntegrationTest {
         var mapper=new ObjectMapper();
         assertFalse(new BadgeStorage(db,false,true).installed());
         assertThrows(IllegalStateException.class,()->new BadgeStorage(db,true,true));
-        for(String ddl:List.of("users(user_id BIGINT PRIMARY KEY,status VARCHAR(16),ranking_excluded boolean default false)",
+        for(String ddl:List.of("users(user_id BIGINT PRIMARY KEY,status VARCHAR(16),ranking_excluded boolean default false,ranking_tab_hidden boolean default false)",
                 "post(post_id BIGINT PRIMARY KEY,user_id BIGINT,post_type VARCHAR(16),date DATETIME,status VARCHAR(16),post_status VARCHAR(16))",
                 "participant(post_id BIGINT,user_id BIGINT,participant_group VARCHAR(4),participant_status VARCHAR(16))",
                 "pacer(post_id BIGINT,user_id BIGINT,pacer_group VARCHAR(4),distance VARCHAR(30))","run_recruitment_group(post_id BIGINT,group_name VARCHAR(4),distance_km DECIMAL(7,2))",
@@ -127,6 +127,8 @@ class BadgeMysqlIntegrationTest {
             status.setRollbackOnly();
         });
         tx.executeWithoutResult(s->{firstRelease.reconcile(); hiddenRanks.settle();});
+        assertEquals(1, db.update("DELETE FROM badge_activity_date WHERE user_id=100 AND badge_code='checkins_7'"));
+        tx.executeWithoutResult(s -> firstRelease.reconcile());
         assertEquals(LocalDate.of(2024,1,7), db.queryForObject("SELECT achieved_on FROM badge_activity_date WHERE user_id=100 AND badge_code='checkins_7'",LocalDate.class));
         assertEquals(LocalDate.of(2024,1,6), db.queryForObject("SELECT achieved_on FROM badge_activity_date WHERE user_id=100 AND badge_code='CLUB_10'",LocalDate.class));
         assertEquals(LocalDate.of(2024,1,13), db.queryForObject("SELECT achieved_on FROM badge_activity_date WHERE user_id=100 AND badge_code='streak_2'",LocalDate.class));
@@ -234,9 +236,23 @@ class BadgeMysqlIntegrationTest {
         CompletableFuture.allOf(CompletableFuture.runAsync(settle),CompletableFuture.runAsync(settle)).join();
         assertEquals(closingWinners,db.query("SELECT user_id,place_no FROM rank_honor WHERE kind='SEMESTER' AND starts_on='2026-08-31' ORDER BY place_no,user_id",(rs,n)->new RankHonors.Winner(rs.getLong(1),rs.getInt(2))));
         assertEquals(close,db.queryForObject("SELECT ends_before FROM rank_honor_period WHERE kind='SEMESTER' AND starts_on='2026-08-31'",java.sql.Date.class).toLocalDate());
+        var snapshot = new SemesterScores(db,on,java.time.Clock.fixed(close.atStartOfDay().toInstant(java.time.ZoneOffset.UTC),java.time.ZoneOffset.UTC));
+        var startUtc=LocalDate.of(2026,8,31).atStartOfDay().minusHours(9);
+        var endUtc=close.atStartOfDay().minusHours(9);
+        assertTrue(snapshot.read(LocalDate.of(2026,12,1).atStartOfDay().minusHours(9),
+                LocalDate.of(2027,1,1).atStartOfDay().minusHours(9)).isEmpty());
+        int original = snapshot.points(100,startUtc,endUtc).orElseThrow();
+        db.update("INSERT INTO user_point VALUES(100,-500,'REMOVE','2026-12-15 14:00:00')");
+        tx.executeWithoutResult(s -> autumn.settleClosedPeriods(close));
+        assertEquals(original,snapshot.points(100,startUtc,endUtc).orElseThrow());
+        assertEquals(1,db.queryForObject("SELECT place_no FROM rank_honor WHERE kind='SEMESTER' AND starts_on='2026-08-31' AND user_id=100",Integer.class));
+        assertTrue(snapshot.read(startUtc,endUtc).stream().anyMatch(row -> row.userId()==100 && row.points()==original));
         // The production initializer must upgrade an existing archive and remain safe on restart.
         var archive = new ResourceDatabasePopulator(new ClassPathResource("db/member-archive.sql"));
+        db.execute("ALTER TABLE run_certificate ADD COLUMN image MEDIUMBLOB");
+        db.update("UPDATE run_certificate SET image=REPEAT('x',1024)");
         archive.execute(ds);
+        assertEquals(1024,db.queryForObject("SELECT size_bytes FROM run_certificate WHERE user_id=121",Integer.class));
         assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM run_certificate WHERE user_id=121 AND distance_km IS NULL",Integer.class));
         db.update("UPDATE run_certificate SET distance_km=5.25 WHERE user_id=121");
         archive.execute(ds);
@@ -260,7 +276,7 @@ class BadgeMysqlIntegrationTest {
         new ResourceDatabasePopulator(new ClassPathResource("db/password-inquiry.sql")).execute(ds);
         new ResourceDatabasePopulator(new ClassPathResource("db/regular-run-records.sql")).execute(ds);
         // Simulate a process stop between ADD COLUMN and the first policy backfill.
-        db.execute("ALTER TABLE users ADD COLUMN ranking_tab_hidden BOOLEAN NULL");
+        db.execute("ALTER TABLE users MODIFY COLUMN ranking_tab_hidden BOOLEAN NULL");
         db.update("INSERT INTO users(user_id,status) VALUES(231,'ACTIVE')");
         var release = new ResourceDatabasePopulator(new ClassPathResource("db/release-integrity.sql"));
         assertThrows(org.springframework.jdbc.datasource.init.ScriptStatementFailedException.class, () -> release.execute(ds));

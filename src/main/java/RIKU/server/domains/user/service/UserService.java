@@ -44,6 +44,7 @@ public class UserService {
 
     private final ApplicationEventPublisher events;
 
+    private final RIKU.server.domains.community.SemesterScores semesterScores;
     private final UserRepository userRepository;
     private final UserPointRepository userPointRepository;
     private final ParticipantRepository participantRepository;
@@ -101,10 +102,13 @@ public class UserService {
 
         // 2. 유저 포인트 총합
         LocalDateTime fromUtc = seasonProvider.seasonStartUtc();
-        int totalPoints = userPointRepository.sumPointsByUserSince(user, fromUtc);
+        LocalDateTime until = seasonProvider.seasonEndUtc();
+        int totalPoints = semesterScores.points(user.getId(),fromUtc,until).orElseGet(() -> until == null
+                ? userPointRepository.sumPointsByUserSince(user, fromUtc)
+                : userPointRepository.sumInPeriod(user, fromUtc, until));
 
         // 3. 출석 완료한 참여내역 수
-        int participationCount = participantRepository.countByUserAndParticipantStatusAndPostDateGreaterThanEqual(user, ParticipantStatus.ATTENDED, fromUtc);
+        int participationCount = participantRepository.countAttendance(user, ParticipantStatus.ATTENDED, fromUtc, until);
 
         // 4. 해당 월의 출석 현황 리스트
         LocalDate startDate = date.withDayOfMonth(1);

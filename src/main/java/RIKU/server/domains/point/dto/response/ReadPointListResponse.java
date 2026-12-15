@@ -22,7 +22,7 @@ public class ReadPointListResponse {
 
     private int point;
 
-    private ReadPointListResponse(LocalDateTime date, String tag, String type, String postTitle, int point) {
+    public ReadPointListResponse(LocalDateTime date, String tag, String type, String postTitle, int point) {
         this.date = date;
         this.tag = tag;
         this.type = type;

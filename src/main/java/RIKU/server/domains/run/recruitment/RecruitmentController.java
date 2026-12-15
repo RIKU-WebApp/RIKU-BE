@@ -27,8 +27,9 @@ public class RecruitmentController {
         return new BaseResponse<>(service.read(id,user));
     }
     @GetMapping("/post/{id}/recruitment/overview")
-    BaseResponse<RecruitmentService.Overview> overview(@PathVariable Long id, @AuthenticationPrincipal AuthMember user) {
-        return new BaseResponse<>(service.overview(id, user));
+    BaseResponse<RecruitmentService.Overview> overview(@PathVariable Long id, @AuthenticationPrincipal AuthMember user,
+            @RequestParam(defaultValue="true") boolean names) {
+        return new BaseResponse<>(service.overview(id, user, names));
     }
 
     @GetMapping("/post/{id}/recruitment/waiting")

@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Optional;
 
 interface RunCertificateRepository extends JpaRepository<RunCertificate, Long> {
-    @Query(value="select coalesce(sum(octet_length(image)), 0) from run_certificate where user_id = :id", nativeQuery=true)
+    @Query(value="select coalesce(sum(size_bytes), 0) + (select coalesce(sum(octet_length(image)),0) from run_certificate where user_id=:id and size_bytes is null) from run_certificate where user_id = :id", nativeQuery=true)
     long storedBytes(Long id);
 
     interface Summary {

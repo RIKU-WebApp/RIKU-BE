@@ -54,7 +54,7 @@ public class UserPointService {
     public ReadUserParticipationsResponse getParticipations(AuthMember authMember) {
         var fromUtc = seasonProvider.seasonStartUtc();
         var ranking = rankingCache.get(RankingQuery.season(fromUtc, seasonProvider.seasonEndUtc())).activityRank(authMember.getId());
-        return userActivityService.getParticipations(authMember.getId(), fromUtc, ranking);
+        return userActivityService.getParticipations(authMember.getId(), fromUtc, seasonProvider.seasonEndUtc(), ranking);
     }
 
     private void validateUser(AuthMember authMember) {

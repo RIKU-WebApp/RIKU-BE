@@ -21,6 +21,10 @@ public class CommunityController {
     public record AnswerRequest(@NotNull Feedback.Status status,@Size(max=2000) String answer) {}
     @GetMapping("/user/{id}/public-profile")
     public BaseResponse<?> profile(@PathVariable Long id) { return new BaseResponse<>(showcase.publicProfile(id)); }
+    @GetMapping(value="/user/activity/badges",params="view=collection")
+    public BaseResponse<?> collection(@AuthenticationPrincipal AuthMember actor) {
+        return new BaseResponse<>(service.collection(actor.getId()));
+    }
     @GetMapping("/user/activity/badges")
     public BaseResponse<?> activity(@AuthenticationPrincipal AuthMember actor) { return new BaseResponse<>(service.privateActivity(actor.getId())); }
     @GetMapping("/user/activity/badge-preview")

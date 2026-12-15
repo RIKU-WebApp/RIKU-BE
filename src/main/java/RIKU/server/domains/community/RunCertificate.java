@@ -22,6 +22,8 @@ public class RunCertificate {
     private BigDecimal distanceKm;
     @Lob @Column(nullable = false, columnDefinition = "MEDIUMBLOB")
     private byte[] image;
+    @Column(name = "size_bytes")
+    private Integer sizeBytes;
 
     RunCertificate(Long userId, String title, LocalDate date, BigDecimal distanceKm, byte[] image) {
         this.userId = userId;
@@ -29,6 +31,7 @@ public class RunCertificate {
         this.date = date;
         this.distanceKm = distanceKm;
         this.image = image;
+        this.sizeBytes = image.length;
     }
     Long id() { return id; }
 }

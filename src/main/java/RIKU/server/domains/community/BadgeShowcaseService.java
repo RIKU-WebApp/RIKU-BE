@@ -35,12 +35,16 @@ class BadgeShowcaseService {
 
     BadgePreview preview(long userId) {
         var selection = selection(userId);
-        var defaults = community.badgePreview(userId);
-        var badges = selection.badges() == null ? defaults.badges()
+        var badges = selection.badges() == null ? community.previewBadges(userId)
+                : selection.badges().isEmpty() ? List.<Badge>of()
                 : ordered(selection.badges(), community.earnedBadges(userId), Badge::code);
-        var medals = selection.medals() == null ? defaults.medals()
-                : ordered(selection.medals(), honors.issuedForMember(userId), BadgeShowcaseService::medalKey);
-        return new BadgePreview(badges, medals, defaults.medalCount());
+        if (selection.medals() == null) {
+            var ranks = honors.previewForMember(userId);
+            return new BadgePreview(badges, ranks.medals(), ranks.total());
+        }
+        var all = honors.issuedForMember(userId);
+        var medals = ordered(selection.medals(), all, BadgeShowcaseService::medalKey);
+        return new BadgePreview(badges, medals, all.size());
     }
 
     record PublicDisplay(String name, List<Badge> badges, List<RankHonors.Medal> medals,

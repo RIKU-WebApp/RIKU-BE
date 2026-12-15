@@ -18,7 +18,11 @@ import java.time.*;
 import java.util.*;
 
 @Service
-public class RankHonors {
+public class RankHonors implements org.springframework.context.ApplicationEventPublisherAware {
+    private org.springframework.context.ApplicationEventPublisher events;
+    @Override public void setApplicationEventPublisher(org.springframework.context.ApplicationEventPublisher events) {
+        this.events = events;
+    }
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private final JdbcTemplate db;
     private final String podiumSql;
@@ -75,8 +79,11 @@ public class RankHonors {
     }
 
     List<Period> closedPeriods(LocalDate today) {
+        return closedPeriods(today, false);
+    }
+    private List<Period> closedPeriods(LocalDate today, boolean semestersOnly) {
         var periods=new ArrayList<Period>();
-        LocalDateTime first=db.queryForObject("SELECT MIN(created_at) FROM user_point", LocalDateTime.class);
+        LocalDateTime first=semestersOnly ? null : db.queryForObject("SELECT MIN(created_at) FROM user_point", LocalDateTime.class);
         if(first!=null){
             var month=YearMonth.from(first.plusHours(9));
             while(month.isBefore(YearMonth.from(today)) && !month.isAfter(YearMonth.from(LAST_RELEASED_MONTH))){
@@ -96,6 +103,37 @@ public class RankHonors {
         periods.sort(Comparator.comparing(Period::endExclusive).thenComparing(Period::kind));
         return periods;
     }
+    // The period row is locked. Both the awards and the final scores derive from this one read.
+    private List<Winner> freezeScores(Period p) {
+        var scores = db.query("""
+                SELECT u.user_id,COALESCE(t.total,0),u.status='ACTIVE' AND u.ranking_excluded=FALSE,u.ranking_tab_hidden
+                FROM users u LEFT JOIN (
+                  SELECT user_id,SUM(point) total FROM user_point WHERE created_at>=? AND created_at<? GROUP BY user_id
+                ) t ON t.user_id=u.user_id
+                """, (rs,n) -> new SemesterScores.Score(rs.getLong(1),rs.getLong(2),rs.getBoolean(3),rs.getBoolean(4)),
+                utcStart(p.start()), utcStart(p.endExclusive()));
+        if (scores.isEmpty()) return List.of();
+        db.batchUpdate("""
+                INSERT INTO semester_score(starts_on,ends_before,user_id,points,eligible,tab_hidden)
+                VALUES (?,?,?,?,?,?)
+                """, scores, 250, (ps,row) -> {
+            ps.setObject(1,p.start());
+            ps.setObject(2,p.endExclusive());
+            ps.setLong(3,row.userId());
+            ps.setLong(4,row.points());
+            ps.setBoolean(5,row.eligible());
+            ps.setBoolean(6,row.hidden());
+        });
+        var winners = db.query("""
+                SELECT user_id,place_no FROM (
+                    SELECT user_id,RANK() OVER(ORDER BY points DESC) place_no FROM semester_score
+                    WHERE starts_on=? AND eligible AND points>0 AND (?=FALSE OR user_id NOT IN (231,331,412))
+                ) ranked WHERE place_no<=3 ORDER BY place_no,user_id
+                """, (rs,n) -> new Winner(rs.getLong(1),rs.getInt(2)),p.start(),excludesAutumnOrganizers(p));
+        if (winners.isEmpty()) db.update("DELETE FROM semester_score WHERE starts_on=?",p.start());
+        return winners;
+    }
+
     List<Winner> podium(Period period) {
         return db.query(podiumSql,(rs,n)->new Winner(rs.getLong(1),rs.getInt(2)), utcStart(period.start()),utcStart(period.endExclusive()),
                 excludesAutumnOrganizers(period),period.kind().equals("MONTH")?20:1);
@@ -125,8 +163,7 @@ public class RankHonors {
         if(!storage.enabled() || !podiumsEnabled)return;
         var done=new HashSet<>(db.query("SELECT kind,starts_on FROM rank_honor_period WHERE settled=TRUE",
                 (rs,n)->rs.getString(1)+rs.getDate(2)));
-        for(var p:closedPeriods(today)) {
-            if(semestersOnly && !p.kind().equals("SEMESTER"))continue;
+        for(var p:closedPeriods(today, semestersOnly)) {
             if(done.contains(p.kind()+p.start()))continue;
             db.update("""
                     INSERT INTO rank_honor_period(kind,starts_on,ends_before,settled) VALUES(?,?,?,FALSE)
@@ -138,10 +175,16 @@ public class RankHonors {
             // Only unissued periods can be adjusted, under the same row lock.
             db.update("UPDATE rank_honor_period SET ends_before=? WHERE kind=? AND starts_on=?",
                     p.endExclusive(),p.kind(),p.start());
-            var winners=podium(p);
+            boolean freeze=p.kind().equals("SEMESTER")
+                    && !p.endExclusive().isBefore(SemesterCalendar.AUTUMN_CLOSE);
+            var winners=freeze ? freezeScores(p) : podium(p);
             if(winners.isEmpty())continue; // A late import can make an empty/undersized period eligible.
             for(var w:winners)db.update("INSERT INTO rank_honor(kind,starts_on,user_id,place_no) VALUES(?,?,?,?)",p.kind(),p.start(),w.member(),w.place());
             db.update("UPDATE rank_honor_period SET settled=TRUE WHERE kind=? AND starts_on=?",p.kind(),p.start());
+            if (freeze && events != null) {
+                events.publishEvent(RIKU.server.domains.point.ranking.RankingChanged.members());
+                events.publishEvent(new SemesterReleased());
+            }
         }
     }
     @Transactional(readOnly=true)

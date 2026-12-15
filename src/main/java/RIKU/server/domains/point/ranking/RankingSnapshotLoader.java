@@ -19,6 +19,7 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class RankingSnapshotLoader {
+    private final RIKU.server.domains.community.SemesterScores scores;
     private final UserRepository userRepository;
     private final UserPointRepository userPointRepository;
 
@@ -26,7 +27,18 @@ public class RankingSnapshotLoader {
     @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
     public RankingSnapshot load(RankingQuery query) {
         var members = userRepository.findRankingMembers(BaseStatus.ACTIVE);
-        var totals = query.season()
+        var frozen = query.season() ? scores.read(query.start(),query.endExclusive()) :
+                java.util.List.<RIKU.server.domains.community.SemesterScores.Score>of();
+        if (!frozen.isEmpty()) {
+            var saved = frozen.stream().filter(row -> row.eligible())
+                    .collect(Collectors.toMap(row -> row.userId(), row -> row));
+            members = members.stream().filter(m -> saved.containsKey(m.userId()))
+                    .map(m -> new RankingMember(m.userId(),m.name(),m.profileImageUrl(),
+                            m.hiddenFromRankingTab() || saved.get(m.userId()).hidden())).toList();
+        }
+        var totals = !frozen.isEmpty() ? frozen.stream()
+                .map(row -> new RankingTotal(row.userId(),row.points())).toList()
+                : query.season()
                 ? (query.endExclusive() == null
                     ? userPointRepository.sumByUserSince(query.start())
                     : userPointRepository.sumByUserInPeriod(query.start(), query.endExclusive()))
@@ -43,7 +55,7 @@ public class RankingSnapshotLoader {
                 .sorted(order).toList();
         var hidden = members.stream().filter(RankingMember::hiddenFromRankingTab)
                 .map(RankingMember::userId).collect(Collectors.toSet());
-        return new RankingSnapshot(sorted, hidden);
+        return new RankingSnapshot(sorted, hidden, frozen);
     }
 
     private int compareNames(String left, String right, Collator collator) {

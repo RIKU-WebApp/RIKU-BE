@@ -54,3 +54,14 @@ CREATE TABLE IF NOT EXISTS badge_semester_start (
 CREATE TABLE IF NOT EXISTS badge_dirty_member (
     user_id BIGINT PRIMARY KEY
 ) ENGINE=InnoDB;
+
+-- No profile data. Written once in the same transaction as the semester podium.
+CREATE TABLE IF NOT EXISTS semester_score (
+  starts_on DATE NOT NULL,
+  ends_before DATE NOT NULL,
+  user_id BIGINT NOT NULL,
+  points BIGINT NOT NULL,
+  eligible BOOLEAN NOT NULL,
+  tab_hidden BOOLEAN NOT NULL,
+  PRIMARY KEY(starts_on,user_id)
+) ENGINE=InnoDB;

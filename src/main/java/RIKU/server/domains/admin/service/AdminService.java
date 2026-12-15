@@ -44,6 +44,7 @@ public class AdminService {
 
     private final ApplicationEventPublisher events;
 
+    private final RIKU.server.domains.community.SemesterScores semesterScores;
     private final UserRepository userRepository;
     private final UserPointRepository userPointRepository;
     private final ParticipantRepository participantRepository;
@@ -59,9 +60,13 @@ public class AdminService {
         LocalDateTime fromUtc = seasonProvider.seasonStartUtc();
         List<User> users = userRepository.findAll();
         if (users.isEmpty()) return List.of();
-        Map<Long, Long> points = userPointRepository.sumByUserSince(fromUtc).stream()
-                .collect(Collectors.toMap(row -> row.userId(), row -> row.points()));
-        Map<Long, Long> attendance = participantRepository.countAttendedByUserSince(ParticipantStatus.ATTENDED, fromUtc).stream()
+        LocalDateTime until = seasonProvider.seasonEndUtc();
+        var saved = semesterScores.read(fromUtc, until);
+        Map<Long, Long> points = saved.isEmpty()
+                ? (until == null ? userPointRepository.sumByUserSince(fromUtc) : userPointRepository.sumByUserInPeriod(fromUtc,until))
+                    .stream().collect(Collectors.toMap(row -> row.userId(), row -> row.points()))
+                : saved.stream().collect(Collectors.toMap(row -> row.userId(), row -> row.points()));
+        Map<Long, Long> attendance = participantRepository.countAttendedInPeriod(ParticipantStatus.ATTENDED, fromUtc, until).stream()
                 .collect(Collectors.toMap(UserParticipationCount::userId, UserParticipationCount::count));
         return users
                 .stream()

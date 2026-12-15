@@ -18,6 +18,7 @@ class RankReleaseStatusTest {
         db.execute("INSERT INTO rank_honor VALUES('SEMESTER','2026-08-31',100),('SEMESTER','2026-08-31',101)");
         assertFalse(gate.status().getBody().settled());
         db.execute("UPDATE rank_honor_period SET settled=TRUE");
+        gate.settled(new SemesterReleased());
         assertTrue(gate.status().getBody().settled());
         assertEquals(2,gate.status().getBody().issuedCount());
         assertEquals("2026-12-16",gate.status().getBody().endsBefore().toString());

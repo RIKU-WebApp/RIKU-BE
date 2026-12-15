@@ -25,9 +25,15 @@ public interface ParticipantRepository extends JpaRepository<Participant, Long> 
             @Param("closed") RIKU.server.domains.run.post.entity.PostStatus closed,@Param("active") RIKU.server.global.entity.BaseStatus active);
 
     @Query("select new RIKU.server.domains.run.participant.repository.UserParticipationCount(p.user.id, count(p)) " +
-            "from Participant p where p.participantStatus = :status and p.post.date >= :fromUtc group by p.user.id")
-    List<UserParticipationCount> countAttendedByUserSince(@Param("status") ParticipantStatus status,
-                                                        @Param("fromUtc") LocalDateTime fromUtc);
+            "from Participant p where p.participantStatus = :status and p.post.date >= :fromUtc and (:until is null or p.post.date < :until) group by p.user.id")
+    List<UserParticipationCount> countAttendedInPeriod(@Param("status") ParticipantStatus status,
+                                                        @Param("fromUtc") LocalDateTime fromUtc,
+                                                        @Param("until") LocalDateTime until);
+
+    @Query("select count(p) from Participant p where p.user=:user and p.participantStatus=:status " +
+           "and p.post.date>=:start and (:until is null or p.post.date<:until)")
+    int countAttendance(@Param("user") User user, @Param("status") ParticipantStatus status,
+                        @Param("start") LocalDateTime start, @Param("until") LocalDateTime until);
 
     List<Participant> findByPostIdAndUserIdIn(Long postId, List<Long> userIds);
 

@@ -22,6 +22,7 @@ public class AutomaticBadges {
             "REGULAR","FLASH","TRAINING","EVENT","hosted","verifiedKm","personalKm","monthlyRank","checkins","fourSeasons","certificateDays");
     private final JdbcTemplate db;
     private final String snapshot, catalog, memberDistance, history;
+    private static final int HISTORY_SCOPE_LIMIT = 100;
     private final String scopedSnapshot, scopedHistory;
     private static final String MISSING_HISTORY = " WHERE NOT EXISTS (SELECT 1 FROM badge_activity_date d WHERE d.user_id=g.user_id AND d.badge_code=g.badge_code)";
     private final NavigableMap<Integer, CommunityService.Badge> clubMilestones = new TreeMap<>();
@@ -111,7 +112,8 @@ public class AutomaticBadges {
                 event.members().stream().sorted().toList(), 250, (ps,id) -> ps.setLong(1,id));
     }
 
-    @Transactional
+    // Avoid locking gaps between unrelated queued members. Keep selected rows locked through deletion.
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public void reconcileChanges() {
         if (!storage.enabled()) return;
         db.queryForObject("SELECT job_name FROM badge_job_lock WHERE job_name='catalog' FOR UPDATE", String.class);
@@ -146,8 +148,16 @@ public class AutomaticBadges {
                 WHERE s.status='ACTIVE' AND s.code IS NOT NULL AND g.user_id IS NULL ORDER BY s.user_id,s.code
                 """, (rs,n)->new Grant(rs.getLong(1),rs.getString(2)), catalog);
         persist(due);
-        if (Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT 1 FROM automatic_badge_grant g" + MISSING_HISTORY + ")", Boolean.class))) {
+        // Existing grants can lack a history row even when no new badge is due.
+        // Scope small repairs, but keep one full pass for bulk imports and initial backfills.
+        var missing = db.queryForList("SELECT DISTINCT g.user_id FROM automatic_badge_grant g"
+                + MISSING_HISTORY + " LIMIT " + (HISTORY_SCOPE_LIMIT + 1), Long.class);
+        if (missing.size() > HISTORY_SCOPE_LIMIT) {
             db.update("INSERT INTO badge_activity_date(user_id,badge_code,achieved_on) " + history, catalog);
+        } else if (!missing.isEmpty()) {
+            new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(db).update(
+                    "INSERT INTO badge_activity_date(user_id,badge_code,achieved_on) " + scopedHistory,
+                    Map.of("members", missing, "catalog", catalog));
         }
         if (!due.isEmpty()) org.slf4j.LoggerFactory.getLogger(AutomaticBadges.class).info("Badge reconciliation: processed {} eligible grants", due.size());
     }
