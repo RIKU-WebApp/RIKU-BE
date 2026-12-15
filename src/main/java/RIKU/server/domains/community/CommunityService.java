@@ -33,13 +33,25 @@ public class CommunityService {
     public record BadgePreview(List<Badge> badges, List<RankHonors.Medal> medals, int medalCount) {}
 
     public BadgePreview badgePreview(long id) {
+        var badges = previewBadges(id);
+        var ranks = honors.previewForMember(id);
+        return new BadgePreview(badges, ranks.medals(), ranks.total());
+    }
+
+    List<Badge> previewBadges(long id) {
         var badges = automatic.previewGrants(id, 3);
         if (badges.size() < 3) {
             awards.findByUserIdOrderByIdAsc(id, PageRequest.of(0, 3 - badges.size()))
                     .forEach(award -> badges.add(manualBadge(award)));
         }
-        var ranks = honors.previewForMember(id);
-        return new BadgePreview(badges, ranks.medals(), ranks.total());
+        return badges;
+    }
+
+    public record CollectionView(BigDecimal verifiedKm,List<Badge> badges) {}
+    public CollectionView collection(long id) {
+        if (storage.installed()) return new CollectionView(automatic.verifiedKm(id),earnedBadges(id));
+        var legacy=privateActivity(id);
+        return new CollectionView(legacy.verifiedKm(),legacy.badges());
     }
 
     public PublicProfile profile(Long id) {

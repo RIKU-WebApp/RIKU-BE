@@ -32,12 +32,13 @@ public class BadgeStorage {
             return Set.copyOf(names);
         });
         if(enabled){
-            if(!installed() || !hasRanks() || !hasPeaks() || !hasCalendar() || !tables.containsAll(Set.of("badge_job_lock","badge_dirty_member")))
+            if(!installed() || !hasScores() || !hasRanks() || !hasPeaks() || !hasCalendar() || !tables.containsAll(Set.of("badge_job_lock","badge_dirty_member")))
                 throw new IllegalStateException("Install deploy/sql/automatic-badge-grant.mysql.sql before enabling automatic badges.");
             db.queryForObject("SELECT job_name FROM badge_job_lock WHERE job_name='catalog'",String.class);
             for(String projection: new String[]{"user_id,badge_code,badge_name,badge_rule,badge_source,granted_at FROM automatic_badge_grant",
                     "user_id,badge_code,achieved_on FROM badge_activity_date", "user_id FROM badge_dirty_member",
                     "kind,starts_on,ends_before,settled FROM rank_honor_period",
+                    "starts_on,ends_before,user_id,points,eligible,tab_hidden FROM semester_score",
                     "kind,starts_on,user_id,place_no FROM rank_honor","user_id,personal_km,had_certificate FROM badge_record_peak"})
                 db.queryForList("SELECT "+projection+" WHERE 1=0");
         }
@@ -45,6 +46,7 @@ public class BadgeStorage {
     boolean rankingsEnabled(){return rankingsEnabled;}
     boolean enabled(){return enabled;}
     boolean installed(){return tables.contains("automatic_badge_grant");}
+    public boolean hasScores(){return tables.contains("semester_score");}
     boolean hasRanks(){return tables.containsAll(Set.of("rank_honor","rank_honor_period"));}
     boolean hasCalendar(){return tables.contains("badge_semester_start");}
     boolean hasPeaks(){return tables.contains("badge_record_peak");}

@@ -72,7 +72,7 @@ class RankingIntegrationTest {
         doAnswer(inv -> { refreshes.add(inv.getArgument(0)); return null; }).when(refreshExecutor).execute(any(Runnable.class));
         drain();
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
-            for (String table : List.of("user_point", "participant", "comment", "pacer", "attachment",
+            for (String table : List.of("attendance_correction", "user_point", "participant", "comment", "pacer", "attachment",
                     "flash_post", "regular_post", "training_post", "event_post", "post", "users")) {
                 jdbc.update("delete from " + table);
             }
@@ -227,6 +227,11 @@ class RankingIntegrationTest {
             point(u,5,null,end.minusNanos(500_000_000));
             point(u,100,PointType.ADD_ATTENDANCE,end);
             assertEquals(12,service.getUserPointRanking(auth(u)).getUserPoints().getTotalPoints());
+            assertEquals(12,service.getParticipations(auth(u)).getTotalPoint());
+            assertEquals(3,service.getParticipations(auth(u)).getPoints().size());
+            assertEquals(12,userService.getProfile(auth(u),LocalDate.of(2026,12,16)).getPoints());
+            assertEquals(12,adminService.getUsers(auth(u)).stream().filter(row->u.getStudentId().equals(row.getStudentId()))
+                    .findFirst().orElseThrow().getPoints());
             assertEquals(LocalDate.of(2026,8,31),service.getUserPointRanking(auth(u)).getStartDate());
             assertEquals(LocalDate.of(2026,12,15),service.getUserPointRanking(auth(u)).getEndDate());
             var query=seasonQuery();
@@ -318,7 +323,7 @@ class RankingIntegrationTest {
 
     @Test void closeCorrectionAndPostDeletionRefreshPointTotals() {
         User creator = user("작성자"); User attendee = user("참가자");
-        Post post = posts.save(Post.create(creator, "regular", "loc", LocalDateTime.now(), "body", null, PostType.REGULAR));
+        Post post = posts.save(Post.create(creator, "regular", "loc", LocalDateTime.now(ZoneOffset.UTC).minusMinutes(1), "body", null, PostType.REGULAR));
         var participant = Participant.createWithGroup(post, attendee, "A"); participant.attend(); participants.save(participant);
         assertEquals(0, cache.get(seasonQuery()).forUser(attendee.getId()).getUserPoints().getTotalPoints()); drain();
         participantService.closeRun("regular", post.getId(), auth(creator)); drain();
@@ -332,6 +337,9 @@ class RankingIntegrationTest {
         participantService.fixAttendRun("regular", post.getId(), auth(creator), List.of(correction)); drain();
         assertEquals(10, cache.get(seasonQuery()).forUser(attendee.getId()).getUserPoints().getTotalPoints());
         postService.deletePost(auth(creator), "regular", post.getId()); drain();
+        assertEquals(List.of("ATTENDED->ABSENT","ABSENT->ATTENDED"), jdbc.query(
+                "SELECT old_status,new_status FROM attendance_correction WHERE post_id=? AND user_id=? AND actor_id=? ORDER BY id",
+                (rs,n) -> rs.getString(1)+"->"+rs.getString(2), post.getId(), attendee.getId(), creator.getId()));
         assertEquals(0, cache.get(seasonQuery()).forUser(attendee.getId()).getUserPoints().getTotalPoints());
     }
 
@@ -378,7 +386,7 @@ class RankingIntegrationTest {
 
     @Test void closingCorrectingAndDeletingWithoutPointChangesDoesNotRebuild() {
         User creator = user("무득점");
-        Post post = posts.save(Post.create(creator, "regular", "loc", LocalDateTime.now(), "body", null, PostType.REGULAR));
+        Post post = posts.save(Post.create(creator, "regular", "loc", LocalDateTime.now(ZoneOffset.UTC).minusMinutes(1), "body", null, PostType.REGULAR));
         participants.save(Participant.createWithGroup(post, creator, "A"));
         var before = cache.get(seasonQuery()); drain();
         participantService.closeRun("regular", post.getId(), auth(creator));
@@ -507,7 +515,7 @@ class RankingIntegrationTest {
     @Test void closingFlashRefreshesBothJoinAndCreatorPointTypes() {
         var creator = user("번개개설"); var member = user("번개참여");
         var today = LocalDate.now(DateTimeUtils.getDefaultZone());
-        var post = posts.save(Post.create(creator, "flash", "loc", LocalDateTime.now(), "body", null, PostType.FLASH));
+        var post = posts.save(Post.create(creator, "flash", "loc", LocalDateTime.now(ZoneOffset.UTC).minusMinutes(1), "body", null, PostType.FLASH));
         var participant = Participant.create(post, member); participant.attend(); participants.save(participant);
         var join = eventQuery(today, PointType.ADD_FLASH_JOIN);
         var create = eventQuery(today, PointType.ADD_FLASH_CREATE);
@@ -543,14 +551,14 @@ class RankingIntegrationTest {
     @Test void activityKeepsNullPostPointsAndDoesNotFetchEachTitle() {
         User u = user("활동");
         for (int i = 0; i < 10; i++) {
-            Post post = posts.save(Post.create(u, "title" + i, "loc", LocalDateTime.now(), "body", null, PostType.FLASH));
+            Post post = posts.save(Post.create(u, "title" + i, "loc", LocalDateTime.now(ZoneOffset.UTC).minusMinutes(1), "body", null, PostType.FLASH));
             points.save(UserPoint.createWithPost(u, 5, "run", PointType.ADD_FLASH_JOIN, post));
         }
         points.save(UserPoint.create(u, 1, "attendance", PointType.ADD_ATTENDANCE));
         cache.get(seasonQuery()); drain(); var stats = start();
         var result = service.getParticipations(auth(u));
         assertEquals(11, result.getPoints().size()); assertEquals(51, result.getTotalPoint());
-        assertEquals(4, stats.getPrepareStatementCount());
-        System.out.println("OPTIMIZED activity: points=11 distinctPosts=10 SQL=4 (ranking warm)");
+        assertEquals(3, stats.getPrepareStatementCount());
+        System.out.println("OPTIMIZED activity: points=11 distinctPosts=10 SQL=3 (ranking warm)");
     }
 }

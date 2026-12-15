@@ -14,6 +14,15 @@ public class ReadUserPointResponse {
 
     private int totalPoints;
 
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private Integer finalRank;
+
+    public ReadUserPointResponse withFinalRank(int rank) {
+        var row = new ReadUserPointResponse(userId, userProfileImg, userName, totalPoints);
+        row.finalRank = rank;
+        return row;
+    }
+
     private ReadUserPointResponse(Long userId, String userProfileImg, String userName, int totalPoints) {
         this.userId = userId;
         this.userProfileImg = userProfileImg;

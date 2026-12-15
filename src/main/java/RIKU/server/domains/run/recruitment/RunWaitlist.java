@@ -59,7 +59,7 @@ public class RunWaitlist {
                             Map<String, Long> usedByGroup, Map<String, Long> waitingByGroup, long totalWaiting, Long next) {}
 
     @Transactional(readOnly = true)
-    public QueuePage page(String type, Long id, Long member, Long after) {
+    public QueuePage page(String type, Long id, Long member, Long after, boolean names) {
         checked(posts.findById(id).orElseThrow(() -> new ResponseStatusException(NOT_FOUND)), type);
         var config = limits.findOneByPostId(id);
         Map<String, Long> used = new HashMap<>();
@@ -67,7 +67,7 @@ public class RunWaitlist {
                 used.put(row.getName() == null ? "" : row.getName(), row.getUsed()));
         Map<String, Long> waiting = new HashMap<>();
         queue.countOccupiedGroups(id, WAITLISTED.name()).forEach(row -> waiting.put(row.getName(), row.getUsed()));
-        var entries = queue.nextEntries(id, WAITLISTED, after, org.springframework.data.domain.PageRequest.of(0, 51));
+        var entries = names ? queue.nextEntries(id, WAITLISTED, after, org.springframework.data.domain.PageRequest.of(0, 51)) : List.<RunEnrollment>of();
         return new QueuePage(config.map(RunRecruitment::getCapacity).orElse(null),
                 entries.stream().limit(50).map(e -> e.getUser().getName()).toList(),
                 queue.findByPostIdAndUserId(id, member).isPresent(), config.map(c -> List.copyOf(c.getGroups())).orElse(List.of()),

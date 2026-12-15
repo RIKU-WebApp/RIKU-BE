@@ -38,6 +38,20 @@ public interface RunEnrollmentRepository extends JpaRepository<RunEnrollment, Lo
     @Query("select count(e) from RunEnrollment e where e.postId=?1 and e.state=WAITLISTED and e.user.status=RIKU.server.global.entity.BaseStatus.ACTIVE and e.id<=?2")
     long waitingThrough(Long postId, Long id);
 
+    interface StateOccupancy extends GroupOccupancy {
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        String getEnrollmentState();
+    }
+
+    @Query(value = """
+            select e.state as enrollmentState, e.group_name as name, count(*) as used
+            from run_enrollment e
+            where e.post_id = ?1
+              and (e.state <> 'WAITLISTED' or exists(select 1 from users u where u.user_id=e.user_id and u.status='ACTIVE'))
+            group by e.state, e.group_name, cast(e.group_name as binary) order by min(e.id)
+            """, nativeQuery = true)
+    List<StateOccupancy> overviewCounts(Long postId);
+
     // Java treats case, accents and trailing spaces as significant in a group name.
     @Query(value = """
             select e.group_name as name, count(*) as used from run_enrollment e

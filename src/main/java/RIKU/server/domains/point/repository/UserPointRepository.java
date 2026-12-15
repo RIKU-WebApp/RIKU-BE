@@ -6,7 +6,6 @@ import RIKU.server.domains.user.entity.User;
 import RIKU.server.domains.point.entity.UserPoint;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
@@ -36,8 +35,20 @@ public interface UserPointRepository extends JpaRepository<UserPoint, Long> {
     boolean existsByUserAndPointTypeAndCreatedAtBetween(User user, PointType pointType, LocalDateTime start, LocalDateTime end);
 
     // 포인트 리스트 조회
-    @EntityGraph(attributePaths = "post")
-    List<UserPoint> findByUserAndCreatedAtGreaterThanEqualOrderByCreatedAtDesc(User user, LocalDateTime fromUtc);
+    record ActivityRow(LocalDateTime createdAt, PointType type, String description, String title, int point) {}
+
+    @Query("""
+            select new RIKU.server.domains.point.repository.UserPointRepository$ActivityRow(
+                up.createdAt,up.pointType,up.description,p.title,up.point)
+            from UserPoint up left join up.post p
+            where up.user=:user and up.createdAt>=:start and (:endUtc is null or up.createdAt<:endUtc)
+            order by up.createdAt desc,up.id desc
+            """)
+    List<ActivityRow> activity(@Param("user") User user, @Param("start") LocalDateTime start,
+                               @Param("endUtc") LocalDateTime endUtc);
+
+    @Query("select coalesce(sum(up.point),0) from UserPoint up where up.user=:user and up.createdAt>=:start and up.createdAt<:endUtc")
+    int sumInPeriod(@Param("user") User user, @Param("start") LocalDateTime start, @Param("endUtc") LocalDateTime endUtc);
 
     // 유저 포인트 총합
     @Query("SELECT COALESCE(SUM(up.point), 0) " +

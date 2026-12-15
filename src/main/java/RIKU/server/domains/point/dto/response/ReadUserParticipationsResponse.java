@@ -16,6 +16,7 @@ public class ReadUserParticipationsResponse {
     private UserRole userRole;
 
     private int totalPoint;
+    private boolean scoreFinalized;
 
     private int participationCount;
 
@@ -33,8 +34,8 @@ public class ReadUserParticipationsResponse {
         this.points = points;
     }
 
-    public static ReadUserParticipationsResponse of(User user, int totalPoint, int participationCount, int rank, List<ReadPointListResponse> point) {
-        return new ReadUserParticipationsResponse(
+    public static ReadUserParticipationsResponse of(User user, int totalPoint, int participationCount, int rank, List<ReadPointListResponse> point, boolean scoreFinalized) {
+        var result = new ReadUserParticipationsResponse(
                 user.getProfileImageUrl(),
                 user.getName(),
                 user.getUserRole(),
@@ -43,5 +44,7 @@ public class ReadUserParticipationsResponse {
                 rank,
                 point
         );
+        result.scoreFinalized = scoreFinalized;
+        return result;
     }
 }

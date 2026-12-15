@@ -238,6 +238,10 @@ class RecruitmentIntegrationTest {
         int fullBytes = json.writeValueAsBytes(full).length;
         int pageBytes = json.writeValueAsBytes(page).length;
         assertEquals(1001, full.waiting().size());
+        var summary = service.overview(id, newcomer, false);
+        assertTrue(summary.queue().waiting().isEmpty());
+        assertEquals(1001, summary.queued().get(0).getUsed());
+        assertEquals(page.mine(), summary.mine());
         assertEquals(50, page.queue().waiting().size());
         assertEquals(1001, page.queued().get(0).getUsed());
         assertEquals(newcomer.getId(), page.mine().userId());

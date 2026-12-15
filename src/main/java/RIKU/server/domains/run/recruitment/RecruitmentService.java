@@ -78,7 +78,10 @@ public class RecruitmentService {
     public record Overview(boolean configured, Integer capacity, List<RunRecruitment.GroupPlan> groups,
                            List<GroupOccupancy> used, List<GroupOccupancy> queued, Entry mine, WaitingPage queue) {}
 
-    public Overview overview(Long postId, AuthMember actor) {
+    public Overview overview(Long postId, AuthMember actor) { return overview(postId,actor,true); }
+
+    @Transactional(readOnly = true)
+    public Overview overview(Long postId, AuthMember actor, boolean names) {
         Post post = activePost(postId, false);
         var config = recruitment.findOneByPostId(postId);
         if (config.isEmpty()) return new Overview(false, null, List.of(), List.of(), List.of(), null, new WaitingPage(List.of(), null));
@@ -90,9 +93,11 @@ public class RecruitmentService {
             return rosterEntry(e, rank, attendance);
         }).orElse(null);
         var run = config.get();
+        var counts = enrollments.overviewCounts(postId);
         return new Overview(true, run.getCapacity(), List.copyOf(run.getGroups()),
-                enrollments.countOccupiedGroups(postId, CONFIRMED.name()), enrollments.countOccupiedGroups(postId, WAITLISTED.name()),
-                mine, waitingPage(postId, null));
+                counts.stream().filter(row -> CONFIRMED.name().equals(row.getEnrollmentState())).<GroupOccupancy>map(row -> row).toList(),
+                counts.stream().filter(row -> WAITLISTED.name().equals(row.getEnrollmentState())).<GroupOccupancy>map(row -> row).toList(),
+                mine, names ? waitingPage(postId, null) : new WaitingPage(List.of(),null));
     }
 
     public WaitingPage readWaiting(Long postId, long after) {

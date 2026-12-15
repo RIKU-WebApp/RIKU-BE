@@ -63,7 +63,8 @@ class AutomaticBadgesTest {
     }
     @Test void decemberClosingUsesKoreanMidnightWithoutClosingTheCalendarMonth() throws Exception {
         var db=new JdbcTemplate(new DriverManagerDataSource("jdbc:h2:mem:december_close;MODE=MySQL;DB_CLOSE_DELAY=-1","sa",""));
-        db.execute("CREATE TABLE users(user_id bigint primary key,status varchar(20),ranking_excluded boolean default false)");
+        db.execute("CREATE TABLE users(user_id bigint primary key,status varchar(20),ranking_excluded boolean default false, ranking_tab_hidden boolean default false)");
+        db.execute("CREATE TABLE semester_score(starts_on date, ends_before date, user_id bigint, points bigint, eligible boolean, tab_hidden boolean, primary key(starts_on,user_id))");
         db.execute("CREATE TABLE user_point(user_id bigint,point int,created_at timestamp)");
         db.execute("CREATE TABLE rank_honor_period(kind varchar(12),starts_on date,ends_before date,settled boolean,primary key(kind,starts_on))");
         db.execute("CREATE TABLE rank_honor(kind varchar(12),starts_on date,user_id bigint,place_no int,primary key(kind,starts_on,user_id))");
@@ -82,6 +83,7 @@ class AutomaticBadgesTest {
         assertTrue(service.closedPeriods(java.time.LocalDate.of(2027,1,1)).contains(new RankHonors.Period("MONTH",java.time.LocalDate.of(2026,12,1),java.time.LocalDate.of(2027,1,1))));
         db.execute("INSERT INTO user_point VALUES(103,999,'2026-12-14 00:00:00')");
         service.settleClosedPeriods(close.plusDays(1));
+        assertEquals(0L,db.queryForObject("SELECT points FROM semester_score WHERE user_id=103",Long.class));
         assertEquals(List.of(100L,101L,102L),db.query("SELECT user_id FROM rank_honor WHERE kind='SEMESTER' AND starts_on='2026-08-31' ORDER BY place_no",(rs,n)->rs.getLong(1)));
         assertTrue(service.forMember(100).stream().anyMatch(m->m.kind().equals("SEMESTER") && m.start().equals(java.time.LocalDate.of(2026,8,31)) && m.achievedOn().equals(close.minusDays(1))));
     }

@@ -43,7 +43,7 @@ import static org.mockito.Mockito.when;
 
 /** Real old/new repository executions; fixture creation and result inspection are outside counters. */
 @DataJpaTest(showSql=false) @ActiveProfiles("test") @RecordApplicationEvents
-@Import({RIKU.server.domains.run.recruitment.RunWaitlist.class, AdminService.class, ParticipantService.class, LegacyAttendanceOperations.class})
+@Import({RIKU.server.domains.community.SemesterScores.class, RIKU.server.domains.community.BadgeStorage.class, RIKU.server.domains.run.recruitment.RunWaitlist.class, AdminService.class, ParticipantService.class, LegacyAttendanceOperations.class})
 class ReadBatchingComparisonTest {
     @Autowired UserRepository users;
     @Autowired PostRepository posts;

@@ -7,6 +7,7 @@ import RIKU.server.domains.run.participant.dto.request.ManualAttendParticipantRe
 import RIKU.server.domains.run.participant.dto.response.UpdateParticipantResponse;
 import RIKU.server.domains.run.post.entity.*;
 import RIKU.server.domains.run.post.entity.PostStatus;
+import RIKU.server.domains.run.participant.entity.AttendanceCorrection;
 import RIKU.server.domains.run.participant.entity.Participant;
 import RIKU.server.domains.run.participant.entity.ParticipantStatus;
 import RIKU.server.domains.point.entity.PointType;
@@ -45,6 +46,7 @@ public class ParticipantService {
             com.github.benmanes.caffeine.cache.Caffeine.newBuilder().maximumSize(50_000)
                     .expireAfterWrite(java.time.Duration.ofMinutes(10)).build();
     private final RunWaitlist waitlist;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     private final ApplicationEventPublisher events;
 
@@ -411,6 +413,7 @@ public class ParticipantService {
                 : userPointRepository.findByPostIdAndUserIdIn(postId, userIds).stream()
                 .collect(Collectors.groupingBy(point -> point.getUser().getId()));
         Set<Long> processed = new HashSet<>();
+        List<AttendanceCorrection.Change> corrections = new ArrayList<>();
         List<UserPoint> changedPoints = new ArrayList<>();
         for (ManualAttendParticipantRequest request : requests) {
             // Flush a preceding deletion before an IDENTITY insert for the same (user, post).
@@ -419,6 +422,10 @@ public class ParticipantService {
             validatePreviousAttendance(participant, request);
 
             boolean attend = Boolean.TRUE.equals(request.getIsAttend());
+            var target = attend ? ParticipantStatus.ATTENDED : ParticipantStatus.ABSENT;
+            if (participant.getParticipantStatus() != target) {
+                corrections.add(new AttendanceCorrection.Change(request.getUserId(), participant.getParticipantStatus(), target));
+            }
             boolean isCreator = participant.getUser().getId().equals(post.getPostCreator().getId());
 
             if (attend) {
@@ -461,6 +468,7 @@ public class ParticipantService {
                 changedPoints.addAll(awarded);
             }
         }
+        if (!corrections.isEmpty()) AttendanceCorrection.append(jdbc, postId, authMember.getId(), corrections);
         var badgeMembers = new HashSet<>(userIds);
         badgeMembers.add(post.getPostCreator().getId());
         events.publishEvent(new RIKU.server.domains.community.BadgeMembersChanged(badgeMembers));
